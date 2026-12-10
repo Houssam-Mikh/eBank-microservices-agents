@@ -5,8 +5,10 @@ import org.java.review.accountservice.domain.AccountStatus;
 import org.java.review.accountservice.domain.AccountTransaction;
 import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.domain.TransactionType;
+import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
 import org.java.review.accountservice.exceptions.BalanceNotSufficientException;
+import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
 import org.java.review.accountservice.exceptions.InvalidAmountException;
 import org.java.review.accountservice.repository.AccountRepository;
 import org.java.review.accountservice.repository.TransactionRepository;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -75,7 +78,7 @@ class EbankServiceDefaultTest {
 
     @Test
     void creditsBalanceAndReturnsPersistedTransaction() {
-        Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
+        Account account = Account.builder().id(ACCOUNT_ID).status(AccountStatus.ACTIVATED).balance(100.0).build();
         AccountTransaction savedTransaction = AccountTransaction.builder().id(1L).build();
         when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
         when(accountRepository.save(account)).thenReturn(account);
@@ -107,9 +110,22 @@ class EbankServiceDefaultTest {
     }
 
     @ParameterizedTest
+    @EnumSource(value = AccountStatus.class, names = "ACTIVATED", mode = EnumSource.Mode.EXCLUDE)
+    void rejectsCreditWhenAccountIsNotActivated(AccountStatus status) {
+        Account account = Account.builder().id(ACCOUNT_ID).status(status).balance(100.0).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountNotActiveException.class, () -> service.credit(ACCOUNT_ID, 25.50));
+
+        assertThat(account.getBalance()).isEqualTo(100.0);
+        verify(accountRepository, never()).save(any(Account.class));
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @ParameterizedTest
     @CsvSource({"25.50, 74.50", "100.0, 0.0"})
     void debitsBalanceAndReturnsPersistedTransaction(double amount, double remainingBalance) {
-        Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
+        Account account = Account.builder().id(ACCOUNT_ID).status(AccountStatus.ACTIVATED).balance(100.0).build();
         AccountTransaction savedTransaction = AccountTransaction.builder().id(1L).build();
         when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
         when(accountRepository.save(account)).thenReturn(account);
@@ -140,9 +156,22 @@ class EbankServiceDefaultTest {
         verifyNoInteractions(transactionRepository);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = AccountStatus.class, names = "ACTIVATED", mode = EnumSource.Mode.EXCLUDE)
+    void rejectsDebitWhenAccountIsNotActivated(AccountStatus status) {
+        Account account = Account.builder().id(ACCOUNT_ID).status(status).balance(100.0).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountNotActiveException.class, () -> service.debit(ACCOUNT_ID, 25.50));
+
+        assertThat(account.getBalance()).isEqualTo(100.0);
+        verify(accountRepository, never()).save(any(Account.class));
+        verifyNoInteractions(transactionRepository);
+    }
+
     @Test
     void rejectsDebitExceedingBalanceWithoutPersistingChanges() {
-        Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
+        Account account = Account.builder().id(ACCOUNT_ID).status(AccountStatus.ACTIVATED).balance(100.0).build();
         when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
 
         assertThrows(BalanceNotSufficientException.class, () -> service.debit(ACCOUNT_ID, 101.0));
@@ -182,12 +211,21 @@ class EbankServiceDefaultTest {
     }
 
     @Test
+    void rejectsSettingDeletedStatusThroughUpdate() {
+        assertThrows(InvalidAccountStatusException.class,
+                () -> service.updateAccount(ACCOUNT_ID, null, AccountStatus.DELETED));
+
+        verifyNoInteractions(accountRepository, transactionRepository);
+    }
+
+    @Test
     void closesAccountAndPreservesItsBalanceAndTransactions() {
         Account account = Account.builder().id(ACCOUNT_ID).balance(125.50).build();
         when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
 
         service.deleteAccount(ACCOUNT_ID);
 
+        assertThat(account.getStatus()).isEqualTo(AccountStatus.DELETED);
         assertThat(account.getClosedAt()).isNotNull();
         assertThat(account.getBalance()).isEqualTo(125.50);
         verify(accountRepository).findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID);

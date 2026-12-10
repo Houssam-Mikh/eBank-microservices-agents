@@ -1,8 +1,10 @@
 package org.java.review.accountservice.service;
 
 import lombok.AllArgsConstructor;
+import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
 import org.java.review.accountservice.exceptions.BalanceNotSufficientException;
+import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
 import org.java.review.accountservice.exceptions.InvalidAmountException;
 import org.java.review.accountservice.domain.*;
 import org.java.review.accountservice.repository.AccountRepository;
@@ -60,7 +62,7 @@ public class EbankServiceDefault {
             throw new InvalidAmountException("Credit amount should be positive");
         }
 
-        Account account = getAccountForUpdate(accountId);
+        Account account = getActivatedAccountForUpdate(accountId);
         account.setBalance(
                 account.getBalance() + amount
         );
@@ -82,7 +84,7 @@ public class EbankServiceDefault {
         if(amount < 0 ) {
             throw new InvalidAmountException("Debit amount should be positive");
         }
-        Account account = getAccountForUpdate(accountId);
+        Account account = getActivatedAccountForUpdate(accountId);
         if(account.getBalance() < amount){
             throw new BalanceNotSufficientException("Balance Not Sufficient");
         }
@@ -103,6 +105,9 @@ public class EbankServiceDefault {
 
     @Transactional
     public Account updateAccount(String accountId, AccountType type, AccountStatus status) {
+        if (status == AccountStatus.DELETED) {
+            throw new InvalidAccountStatusException("Use DELETE to close an account");
+        }
         Account account = getAccountForUpdate(accountId);
         if (type != null) {
             account.setType(type);
@@ -116,6 +121,7 @@ public class EbankServiceDefault {
     @Transactional
     public void deleteAccount(String accountId) {
         Account account = getAccountForUpdate(accountId);
+        account.setStatus(AccountStatus.DELETED);
         account.setClosedAt(LocalDateTime.now());
         accountRepository.save(account);
     }
@@ -132,6 +138,14 @@ public class EbankServiceDefault {
     private Account getAccountForUpdate(String accountId) {
         return accountRepository.findForUpdateByIdAndClosedAtIsNull(accountId)
                 .orElseThrow(() -> new AccountNotFoundException("AccountNotFound"));
+    }
+
+    private Account getActivatedAccountForUpdate(String accountId) {
+        Account account = getAccountForUpdate(accountId);
+        if (account.getStatus() != AccountStatus.ACTIVATED) {
+            throw new AccountNotActiveException();
+        }
+        return account;
     }
 
 }

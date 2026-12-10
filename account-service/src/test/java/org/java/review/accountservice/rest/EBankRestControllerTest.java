@@ -5,7 +5,9 @@ import org.java.review.accountservice.domain.AccountStatus;
 import org.java.review.accountservice.domain.AccountTransaction;
 import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.domain.TransactionType;
+import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
+import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
 import org.java.review.accountservice.service.EbankServiceDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -118,6 +120,15 @@ class EBankRestControllerTest {
     }
 
     @Test
+    void returnsConflictWhenCreditRequiresAnActivatedAccount() throws Exception {
+        when(service.credit(ACCOUNT_ID, 25.50)).thenThrow(new AccountNotActiveException());
+
+        mvc.perform(post("/accounts/credit").param("accountId", ACCOUNT_ID).param("amount", "25.50"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorMessage").value("Account must be activated before it can be credited or debited"));
+    }
+
+    @Test
     void returnsAccountsAsJsonArray() throws Exception {
         Account second = Account.builder().id("account-2").build();
         when(service.getAllAccounts()).thenReturn(List.of(sampleAccount(), second));
@@ -144,6 +155,20 @@ class EBankRestControllerTest {
                 .andExpect(jsonPath("$.id").value(ACCOUNT_ID))
                 .andExpect(jsonPath("$.status").value("ACTIVATED"))
                 .andExpect(jsonPath("$.closedAt").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void rejectsDeletedStatusInPatch() throws Exception {
+        when(service.updateAccount(ACCOUNT_ID, null, AccountStatus.DELETED))
+                .thenThrow(new InvalidAccountStatusException("Use DELETE to close an account"));
+
+        mvc.perform(patch("/accounts/{accountId}", ACCOUNT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "DELETED"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").value("Use DELETE to close an account"));
     }
 
     @Test
