@@ -1,4 +1,4 @@
-package org.java.review.accountservice.rest;
+package org.java.review.accountservice.dto;
 
 import org.java.review.accountservice.domain.AccountTransaction;
 import org.java.review.accountservice.domain.TransactionType;
@@ -12,7 +12,7 @@ public record AccountTransactionResponse(
         TransactionType type,
         AccountResponse account
 ) {
-    static AccountTransactionResponse from(AccountTransaction transaction) {
+    public static AccountTransactionResponse from(AccountTransaction transaction) {
         return new AccountTransactionResponse(
                 transaction.getId(),
                 transaction.getDateTime(),

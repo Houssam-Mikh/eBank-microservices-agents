@@ -1,4 +1,4 @@
-package org.java.review.accountservice.rest;
+package org.java.review.accountservice.dto;
 
 import org.java.review.accountservice.domain.Account;
 import org.java.review.accountservice.domain.AccountStatus;
@@ -15,7 +15,7 @@ public record AccountResponse(
         String currency,
         Long customerId
 ) {
-    static AccountResponse from(Account account) {
+    public static AccountResponse from(Account account) {
         return new AccountResponse(
                 account.getId(),
                 account.getCreatedAt(),

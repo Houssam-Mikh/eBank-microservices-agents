@@ -1,5 +1,6 @@
 package org.java.review.accountservice.rest;
 
+import org.java.review.accountservice.dto.UpdateAccountRequest;
 import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
 

@@ -1,4 +1,4 @@
-package org.java.review.accountservice.rest;
+package org.java.review.accountservice.dto;
 
 import org.java.review.accountservice.domain.AccountTransaction;
 import org.springframework.data.domain.Page;
@@ -12,7 +12,7 @@ public record TransactionHistoryResponse(
         long totalElements,
         int totalPages
 ) {
-    static TransactionHistoryResponse from(Page<AccountTransaction> transactions) {
+    public static TransactionHistoryResponse from(Page<AccountTransaction> transactions) {
         return new TransactionHistoryResponse(
                 transactions.map(AccountTransactionResponse::from).getContent(),
                 transactions.getNumber(),

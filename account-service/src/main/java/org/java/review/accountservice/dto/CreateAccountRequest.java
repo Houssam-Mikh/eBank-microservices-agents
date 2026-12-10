@@ -1,4 +1,4 @@
-package org.java.review.accountservice.rest;
+package org.java.review.accountservice.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
