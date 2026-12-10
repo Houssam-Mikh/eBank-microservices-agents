@@ -1,16 +1,21 @@
 package org.java.review.accountservice.rest;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AllArgsConstructor;
 import org.java.review.accountservice.domain.Account;
 import org.java.review.accountservice.domain.AccountTransaction;
 import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.service.EbankServiceDefault;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.function.EntityResponse;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController()
 @RequestMapping("/accounts")
+@Tag(name = "accounts controller")
 @AllArgsConstructor
 public class EBankRestController {
 
@@ -42,6 +47,12 @@ public class EBankRestController {
     @GetMapping("")
     public List<Account> getAllAccounts() {
         return ebankService.getAllAccounts();
+    }
+
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity handleException(Exception e) {
+        return ResponseEntity.internalServerError().body(Map.of("errorMessage",e.getMessage()));
     }
 
 }

@@ -1,0 +1,139 @@
+package org.java.review.accountservice.rest;
+
+import org.java.review.accountservice.domain.Account;
+import org.java.review.accountservice.domain.AccountStatus;
+import org.java.review.accountservice.domain.AccountTransaction;
+import org.java.review.accountservice.domain.AccountType;
+import org.java.review.accountservice.domain.TransactionType;
+import org.java.review.accountservice.service.EbankServiceDefault;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
+
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ExtendWith(MockitoExtension.class)
+class EBankRestControllerTest {
+
+    private static final String ACCOUNT_ID = "account-1";
+
+    @Mock
+    private EbankServiceDefault service;
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.standaloneSetup(new EBankRestController(service)).build();
+    }
+
+    @Test
+    void savesAccountFromRequestParameters() throws Exception {
+        when(service.saveNewAccount(125.50, AccountType.SAVING_ACCOUNT, "MAD", 1L))
+                .thenReturn(sampleAccount());
+
+        mvc.perform(post("/accounts/save")
+                        .param("initialBalance", "125.50")
+                        .param("type", "SAVING_ACCOUNT")
+                        .param("currency", "MAD")
+                        .param("customerId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.balance").value(125.50))
+                .andExpect(jsonPath("$.type").value("SAVING_ACCOUNT"))
+                .andExpect(jsonPath("$.status").value("CREATED"))
+                .andExpect(jsonPath("$.currency").value("MAD"))
+                .andExpect(jsonPath("$.customerId").value(1));
+    }
+
+    @Test
+    void creditsAccount() throws Exception {
+        AccountTransaction credit = AccountTransaction.builder()
+                .id(10L)
+                .account(sampleAccount())
+                .type(TransactionType.CREDIT)
+                .amount(25.50)
+                .build();
+        when(service.credit(ACCOUNT_ID, 25.50)).thenReturn(credit);
+
+        mvc.perform(post("/accounts/credit").param("accountId", ACCOUNT_ID).param("amount", "25.50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.type").value("CREDIT"))
+                .andExpect(jsonPath("$.amount").value(25.50))
+                .andExpect(jsonPath("$.account.id").value(ACCOUNT_ID));
+    }
+
+    @Test
+    void debitsAccount() throws Exception {
+        AccountTransaction debit = AccountTransaction.builder()
+                .id(11L)
+                .account(sampleAccount())
+                .type(TransactionType.DEBIT)
+                .amount(10.0)
+                .build();
+        when(service.debit(ACCOUNT_ID, 10.0)).thenReturn(debit);
+
+        mvc.perform(post("/accounts/debit").param("accountId", ACCOUNT_ID).param("amount", "10.0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(11))
+                .andExpect(jsonPath("$.type").value("DEBIT"))
+                .andExpect(jsonPath("$.amount").value(10.0))
+                .andExpect(jsonPath("$.account.id").value(ACCOUNT_ID));
+    }
+
+    @Test
+    void getsAccountById() throws Exception {
+        when(service.getAccountById(ACCOUNT_ID)).thenReturn(sampleAccount());
+
+        mvc.perform(get("/accounts/{accountId}", ACCOUNT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.balance").value(125.50));
+    }
+
+    @Test
+    void listsAccounts() throws Exception {
+        Account second = Account.builder().id("account-2").build();
+        when(service.getAllAccounts()).thenReturn(List.of(sampleAccount(), second));
+
+        mvc.perform(get("/accounts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$[1].id").value("account-2"));
+    }
+
+    @Test
+    void rejectsNonNumericCreditAmount() throws Exception {
+        mvc.perform(post("/accounts/credit").param("accountId", ACCOUNT_ID).param("amount", "abc"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
+    private Account sampleAccount() {
+        return Account.builder()
+                .id(ACCOUNT_ID)
+                .balance(125.50)
+                .type(AccountType.SAVING_ACCOUNT)
+                .status(AccountStatus.CREATED)
+                .currency("MAD")
+                .customerId(1L)
+                .build();
+    }
+}
