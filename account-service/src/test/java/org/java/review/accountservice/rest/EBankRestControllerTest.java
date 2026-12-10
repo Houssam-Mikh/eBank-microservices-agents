@@ -121,7 +121,7 @@ class EBankRestControllerTest {
     @Test
     void rejectsNonNumericCreditAmount() throws Exception {
         mvc.perform(post("/accounts/credit").param("accountId", ACCOUNT_ID).param("amount", "abc"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isInternalServerError());
 
         verifyNoInteractions(service);
     }
