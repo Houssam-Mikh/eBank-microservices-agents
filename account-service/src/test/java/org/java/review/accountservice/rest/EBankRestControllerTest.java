@@ -7,11 +7,15 @@ import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.domain.TransactionType;
 import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
+import org.java.review.accountservice.exceptions.AccountStateConflictException;
 import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
+import org.java.review.accountservice.exceptions.InvalidAmountException;
 import org.java.review.accountservice.service.EbankServiceDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -23,6 +27,7 @@ import java.util.List;
 
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -128,6 +133,54 @@ class EBankRestControllerTest {
                 .andExpect(jsonPath("$.errorMessage").value("Account must be activated before it can be credited or debited"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "0", "-1", "NaN", "Infinity", "-Infinity"})
+    void rejectsInvalidDebitAmountBeforeCallingService(String amount) throws Exception {
+        mvc.perform(post("/accounts/debit").param("accountId", ACCOUNT_ID).param("amount", amount))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").exists());
+
+        verifyNoInteractions(service);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/accounts/credit", "/accounts/debit"})
+    void rejectsMissingAccountId(String path) throws Exception {
+        mvc.perform(post(path).param("amount", "1.00"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").value("accountId must not be blank"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsMissingDebitAmount() throws Exception {
+        mvc.perform(post("/accounts/debit").param("accountId", ACCOUNT_ID))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").value("amount must not be null"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void returnsBadRequestWhenDecimalIsOutsideSupportedAmountRange() throws Exception {
+        when(service.debit(ACCOUNT_ID, Double.POSITIVE_INFINITY)).thenThrow(
+                new InvalidAmountException("Amount must be finite and greater than zero"));
+
+        mvc.perform(post("/accounts/debit").param("accountId", ACCOUNT_ID).param("amount", "1e309"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsInvalidAccountCreationBeforeCallingService() throws Exception {
+        mvc.perform(post("/accounts/save").param("initialBalance", "-1").param("type", "CURRENT_ACCOUNT")
+                        .param("currency", "MAD").param("customerId", "1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").exists());
+
+        verifyNoInteractions(service);
+    }
+
     @Test
     void returnsAccountsAsJsonArray() throws Exception {
         Account second = Account.builder().id("account-2").build();
@@ -171,6 +224,28 @@ class EBankRestControllerTest {
                 .andExpect(jsonPath("$.errorMessage").value("Use DELETE to close an account"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"type\":null,\"status\":null}"})
+    void rejectsPatchWithoutUpdatableFields(String body) throws Exception {
+        mvc.perform(patch("/accounts/{accountId}", ACCOUNT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").value("Provide at least one of type or status"));
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void rejectsMalformedPatchBody() throws Exception {
+        mvc.perform(patch("/accounts/{accountId}", ACCOUNT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
     @Test
     void closesAccountAndReturnsNoContent() throws Exception {
         mvc.perform(delete("/accounts/{accountId}", ACCOUNT_ID))
@@ -178,6 +253,16 @@ class EBankRestControllerTest {
                 .andExpect(content().string(""));
 
         verify(service).deleteAccount(ACCOUNT_ID);
+    }
+
+    @Test
+    void returnsConflictForDeletionOfFundedAccount() throws Exception {
+        doThrow(new AccountStateConflictException("Account balance must be zero before deletion"))
+                .when(service).deleteAccount(ACCOUNT_ID);
+
+        mvc.perform(delete("/accounts/{accountId}", ACCOUNT_ID))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorMessage").value("Account balance must be zero before deletion"));
     }
 
     @Test

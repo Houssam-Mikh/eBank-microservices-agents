@@ -1,14 +1,21 @@
 package org.java.review.accountservice.rest;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
-import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
+import org.java.review.accountservice.exceptions.AccountStateConflictException;
 import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
+import org.java.review.accountservice.exceptions.InvalidAmountException;
 import org.java.review.accountservice.service.EbankServiceDefault;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.BindException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,21 +30,25 @@ public class EBankRestController {
 
     private EbankServiceDefault ebankService;
 
-
+    @InitBinder("updateAccountRequest")
+    void initUpdateBinder(WebDataBinder binder) {
+        binder.addValidators(new UpdateAccountRequestValidator());
+    }
 
     @PostMapping("/save")
-    public AccountResponse saveNewAccount(double initialBalance, AccountType type, String currency, Long customerId) {
-        return AccountResponse.from(ebankService.saveNewAccount(initialBalance, type, currency, customerId));
+    public AccountResponse saveNewAccount(@Valid @ModelAttribute @ParameterObject CreateAccountRequest request) {
+        return AccountResponse.from(ebankService.saveNewAccount(
+                request.initialBalance().doubleValue(), request.type(), request.currency(), request.customerId()));
     }
 
     @PostMapping("/credit")
-    public AccountTransactionResponse credit(String accountId, double amount) {
-        return AccountTransactionResponse.from(ebankService.credit(accountId, amount));
+    public AccountTransactionResponse credit(@Valid @ModelAttribute @ParameterObject AccountMovementRequest request) {
+        return AccountTransactionResponse.from(ebankService.credit(request.accountId(), request.amount().doubleValue()));
     }
 
     @PostMapping("/debit")
-    public AccountTransactionResponse debit(String accountId, double amount) {
-        return AccountTransactionResponse.from(ebankService.debit(accountId, amount));
+    public AccountTransactionResponse debit(@Valid @ModelAttribute @ParameterObject AccountMovementRequest request) {
+        return AccountTransactionResponse.from(ebankService.debit(request.accountId(), request.amount().doubleValue()));
     }
 
     @GetMapping("/{accountId}")
@@ -53,7 +64,7 @@ public class EBankRestController {
     }
 
     @PatchMapping("/{accountId}")
-    public AccountResponse updateAccount(@PathVariable String accountId, @RequestBody UpdateAccountRequest request) {
+    public AccountResponse updateAccount(@PathVariable String accountId, @Valid @RequestBody UpdateAccountRequest request) {
         return AccountResponse.from(ebankService.updateAccount(accountId, request.type(), request.status()));
     }
 
@@ -69,16 +80,33 @@ public class EBankRestController {
         return Map.of("errorMessage", exception.getMessage());
     }
 
-    @ExceptionHandler(AccountNotActiveException.class)
+    @ExceptionHandler({AccountNotActiveException.class, AccountStateConflictException.class})
     @ResponseStatus(HttpStatus.CONFLICT)
-    public Map<String, String> handleAccountNotActive(AccountNotActiveException exception) {
+    public Map<String, String> handleAccountConflict(RuntimeException exception) {
         return Map.of("errorMessage", exception.getMessage());
     }
 
-    @ExceptionHandler(InvalidAccountStatusException.class)
+    @ExceptionHandler({InvalidAccountStatusException.class, InvalidAmountException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public Map<String, String> handleInvalidAccountStatus(InvalidAccountStatusException exception) {
+    public Map<String, String> handleInvalidRequest(RuntimeException exception) {
         return Map.of("errorMessage", exception.getMessage());
+    }
+
+    @ExceptionHandler(BindException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> handleInvalidParameters(BindException exception) {
+        FieldError fieldError = exception.getFieldError();
+        if (fieldError != null) {
+            String reason = fieldError.isBindingFailure() ? "has an invalid value" : fieldError.getDefaultMessage();
+            return Map.of("errorMessage", fieldError.getField() + " " + reason);
+        }
+        return Map.of("errorMessage", exception.getAllErrors().getFirst().getDefaultMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> handleUnreadableBody() {
+        return Map.of("errorMessage", "Request body is missing or invalid");
     }
 
     @ExceptionHandler(Exception.class)
