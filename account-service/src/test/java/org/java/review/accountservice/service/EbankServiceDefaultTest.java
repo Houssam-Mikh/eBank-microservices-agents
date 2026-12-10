@@ -19,6 +19,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,6 +30,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -75,7 +77,7 @@ class EbankServiceDefaultTest {
     void creditsBalanceAndReturnsPersistedTransaction() {
         Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
         AccountTransaction savedTransaction = AccountTransaction.builder().id(1L).build();
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
         when(accountRepository.save(account)).thenReturn(account);
         when(transactionRepository.save(any(AccountTransaction.class))).thenReturn(savedTransaction);
 
@@ -96,7 +98,7 @@ class EbankServiceDefaultTest {
 
     @Test
     void rejectsCreditForUnknownAccountWithoutPersistingChanges() {
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.empty());
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () -> service.credit(ACCOUNT_ID, 25.50));
 
@@ -109,7 +111,7 @@ class EbankServiceDefaultTest {
     void debitsBalanceAndReturnsPersistedTransaction(double amount, double remainingBalance) {
         Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
         AccountTransaction savedTransaction = AccountTransaction.builder().id(1L).build();
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
         when(accountRepository.save(account)).thenReturn(account);
         when(transactionRepository.save(any(AccountTransaction.class))).thenReturn(savedTransaction);
 
@@ -130,7 +132,7 @@ class EbankServiceDefaultTest {
 
     @Test
     void rejectsDebitForUnknownAccountWithoutPersistingChanges() {
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.empty());
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () -> service.debit(ACCOUNT_ID, 25.50));
 
@@ -141,7 +143,7 @@ class EbankServiceDefaultTest {
     @Test
     void rejectsDebitExceedingBalanceWithoutPersistingChanges() {
         Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
 
         assertThrows(BalanceNotSufficientException.class, () -> service.debit(ACCOUNT_ID, 101.0));
 
@@ -150,36 +152,80 @@ class EbankServiceDefaultTest {
         verifyNoInteractions(transactionRepository);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "CURRENT_ACCOUNT, ACTIVATED, CURRENT_ACCOUNT, ACTIVATED",
+            "CURRENT_ACCOUNT,          , CURRENT_ACCOUNT, CREATED",
+            "               , BLOCKED  , SAVING_ACCOUNT,  BLOCKED"
+    })
+    void updatesOnlyProvidedAccountFields(AccountType type, AccountStatus status,
+                                          AccountType expectedType, AccountStatus expectedStatus) {
+        LocalDateTime createdAt = LocalDateTime.of(2026, 1, 1, 10, 0);
+        Account account = Account.builder()
+                .id(ACCOUNT_ID).type(AccountType.SAVING_ACCOUNT).status(AccountStatus.CREATED)
+                .balance(125.50).currency("MAD").customerId(1L).createdAt(createdAt).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.save(account)).thenReturn(account);
+
+        Account updated = service.updateAccount(ACCOUNT_ID, type, status);
+
+        verify(accountRepository).save(account);
+        assertThat(updated.getType()).isEqualTo(expectedType);
+        assertThat(updated.getStatus()).isEqualTo(expectedStatus);
+        assertThat(updated.getId()).isEqualTo(ACCOUNT_ID);
+        assertThat(updated.getBalance()).isEqualTo(125.50);
+        assertThat(updated.getCurrency()).isEqualTo("MAD");
+        assertThat(updated.getCustomerId()).isEqualTo(1L);
+        assertThat(updated.getCreatedAt()).isEqualTo(createdAt);
+        assertThat(updated.getClosedAt()).isNull();
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void closesAccountAndPreservesItsBalanceAndTransactions() {
+        Account account = Account.builder().id(ACCOUNT_ID).balance(125.50).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+
+        service.deleteAccount(ACCOUNT_ID);
+
+        assertThat(account.getClosedAt()).isNotNull();
+        assertThat(account.getBalance()).isEqualTo(125.50);
+        verify(accountRepository).findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID);
+        verify(accountRepository).save(account);
+        verifyNoMoreInteractions(accountRepository);
+        verifyNoInteractions(transactionRepository);
+    }
+
     @Test
     void findsAccountById() {
         Account account = Account.builder().id(ACCOUNT_ID).build();
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.findByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
 
         assertThat(service.getAccountById(ACCOUNT_ID)).isSameAs(account);
     }
 
     @Test
     void throwsWhenAccountDoesNotExist() {
-        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.empty());
+        when(accountRepository.findByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () -> service.getAccountById(ACCOUNT_ID));
     }
 
     @Test
-    void listsAllAccounts() {
+    void listsOpenAccounts() {
         Account first = Account.builder().id(ACCOUNT_ID).build();
         Account second = Account.builder().id("account-2").build();
-        when(accountRepository.findAll()).thenReturn(List.of(first, second));
+        when(accountRepository.findAllByClosedAtIsNull()).thenReturn(List.of(first, second));
 
         assertThat(service.getAllAccounts()).containsExactlyInAnyOrder(first, second);
     }
 
     @Test
     void returnsEmptyListWhenNoAccountsExist() {
-        when(accountRepository.findAll()).thenReturn(List.of());
+        when(accountRepository.findAllByClosedAtIsNull()).thenReturn(List.of());
 
         assertThat(service.getAllAccounts()).isEmpty();
-        verify(accountRepository).findAll();
+        verify(accountRepository).findAllByClosedAtIsNull();
     }
 
     private void assertRecordedTransaction(Account account, double amount, TransactionType type) {

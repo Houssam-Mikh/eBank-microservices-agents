@@ -14,6 +14,7 @@ public class Account {
     @Id
     private String id;
     private LocalDateTime createdAt;
+    private LocalDateTime closedAt;
     private Double balance;
     @Enumerated(EnumType.STRING)
     private AccountType type;

@@ -12,15 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 
 @Service @AllArgsConstructor
 public class EbankServiceDefault {
-
-
-    //TODO: create and use DTOs instead of directly injecting the entities
 
 
     // CQRS pattern: (Command Query Responsibility Segregation)
@@ -64,7 +60,7 @@ public class EbankServiceDefault {
             throw new InvalidAmountException("Credit amount should be positive");
         }
 
-        Account account = getAccountById(accountId);
+        Account account = getAccountForUpdate(accountId);
         account.setBalance(
                 account.getBalance() + amount
         );
@@ -86,7 +82,7 @@ public class EbankServiceDefault {
         if(amount < 0 ) {
             throw new InvalidAmountException("Debit amount should be positive");
         }
-        Account account = getAccountById(accountId);
+        Account account = getAccountForUpdate(accountId);
         if(account.getBalance() < amount){
             throw new BalanceNotSufficientException("Balance Not Sufficient");
         }
@@ -105,15 +101,37 @@ public class EbankServiceDefault {
         return transactionRepository.save(transaction);
     }
 
+    @Transactional
+    public Account updateAccount(String accountId, AccountType type, AccountStatus status) {
+        Account account = getAccountForUpdate(accountId);
+        if (type != null) {
+            account.setType(type);
+        }
+        if (status != null) {
+            account.setStatus(status);
+        }
+        return accountRepository.save(account);
+    }
+
+    @Transactional
+    public void deleteAccount(String accountId) {
+        Account account = getAccountForUpdate(accountId);
+        account.setClosedAt(LocalDateTime.now());
+        accountRepository.save(account);
+    }
+
     public Account getAccountById(String accountId) {
-        Optional<Account> optionalAccount = accountRepository.findById(accountId);
-        return optionalAccount.orElseThrow(
-                ()-> new AccountNotFoundException("AccountNotFound")
-        );
+        return accountRepository.findByIdAndClosedAtIsNull(accountId)
+                .orElseThrow(() -> new AccountNotFoundException("AccountNotFound"));
     }
 
     public List<Account> getAllAccounts(){
-        return accountRepository.findAll();
+        return accountRepository.findAllByClosedAtIsNull();
+    }
+
+    private Account getAccountForUpdate(String accountId) {
+        return accountRepository.findForUpdateByIdAndClosedAtIsNull(accountId)
+                .orElseThrow(() -> new AccountNotFoundException("AccountNotFound"));
     }
 
 }
