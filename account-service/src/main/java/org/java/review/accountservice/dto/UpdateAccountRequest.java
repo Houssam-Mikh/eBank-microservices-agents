@@ -1,4 +1,4 @@
-package org.java.review.accountservice.rest;
+package org.java.review.accountservice.dto;
 
 import org.java.review.accountservice.domain.AccountStatus;
 import org.java.review.accountservice.domain.AccountType;
