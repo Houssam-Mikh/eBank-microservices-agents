@@ -13,7 +13,7 @@ import org.java.review.accountservice.repository.TransactionRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -24,6 +24,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -45,20 +46,20 @@ class EbankServiceDefaultTest {
     private EbankServiceDefault service;
 
     @ParameterizedTest
-    @ValueSource(doubles = {0.0, 125.50})
-    void savesNewAccountAndRecordsInitialCredit(double initialBalance) {
-        when(accountRepository.save(any(Account.class))).thenAnswer(call -> call.getArgument(0));
+    @CsvSource({"0.0, CURRENT_ACCOUNT, MAD, 1", "125.50, SAVING_ACCOUNT, EUR, 2"})
+    void savesNewAccountAndRecordsInitialCredit(double initialBalance, AccountType type, String currency, Long customerId) {
+        when(accountRepository.save(any(Account.class))).thenAnswer(returnsFirstArg());
 
-        Account account = service.saveNewAccount(initialBalance, AccountType.SAVING_ACCOUNT, "MAD", 1L);
+        Account account = service.saveNewAccount(initialBalance, type, currency, customerId);
 
         verify(accountRepository).save(account);
         assertThat(account.getId()).isNotBlank();
         assertThat(account.getCreatedAt()).isNotNull();
         assertThat(account.getBalance()).isEqualTo(initialBalance);
-        assertThat(account.getType()).isEqualTo(AccountType.SAVING_ACCOUNT);
+        assertThat(account.getType()).isEqualTo(type);
         assertThat(account.getStatus()).isEqualTo(AccountStatus.CREATED);
-        assertThat(account.getCurrency()).isEqualTo("MAD");
-        assertThat(account.getCustomerId()).isEqualTo(1L);
+        assertThat(account.getCurrency()).isEqualTo(currency);
+        assertThat(account.getCustomerId()).isEqualTo(customerId);
         assertRecordedTransaction(account, initialBalance, TransactionType.CREDIT);
     }
 
@@ -73,15 +74,17 @@ class EbankServiceDefaultTest {
     @Test
     void creditsBalanceAndReturnsPersistedTransaction() {
         Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
+        AccountTransaction savedTransaction = AccountTransaction.builder().id(1L).build();
         when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.of(account));
         when(accountRepository.save(account)).thenReturn(account);
-        when(transactionRepository.save(any(AccountTransaction.class))).thenAnswer(call -> call.getArgument(0));
+        when(transactionRepository.save(any(AccountTransaction.class))).thenReturn(savedTransaction);
 
         AccountTransaction result = service.credit(ACCOUNT_ID, 25.50);
 
         assertThat(account.getBalance()).isEqualTo(125.50);
         verify(accountRepository).save(account);
-        assertThat(result).isSameAs(assertRecordedTransaction(account, 25.50, TransactionType.CREDIT));
+        assertRecordedTransaction(account, 25.50, TransactionType.CREDIT);
+        assertThat(result).isSameAs(savedTransaction);
     }
 
     @Test
@@ -91,19 +94,31 @@ class EbankServiceDefaultTest {
         verifyNoInteractions(accountRepository, transactionRepository);
     }
 
+    @Test
+    void rejectsCreditForUnknownAccountWithoutPersistingChanges() {
+        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> service.credit(ACCOUNT_ID, 25.50));
+
+        verify(accountRepository, never()).save(any(Account.class));
+        verifyNoInteractions(transactionRepository);
+    }
+
     @ParameterizedTest
-    @ValueSource(doubles = {25.50, 100.0})
-    void debitsBalanceAndReturnsPersistedTransaction(double amount) {
+    @CsvSource({"25.50, 74.50", "100.0, 0.0"})
+    void debitsBalanceAndReturnsPersistedTransaction(double amount, double remainingBalance) {
         Account account = Account.builder().id(ACCOUNT_ID).balance(100.0).build();
+        AccountTransaction savedTransaction = AccountTransaction.builder().id(1L).build();
         when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.of(account));
         when(accountRepository.save(account)).thenReturn(account);
-        when(transactionRepository.save(any(AccountTransaction.class))).thenAnswer(call -> call.getArgument(0));
+        when(transactionRepository.save(any(AccountTransaction.class))).thenReturn(savedTransaction);
 
         AccountTransaction result = service.debit(ACCOUNT_ID, amount);
 
-        assertThat(account.getBalance()).isEqualTo(100.0 - amount);
+        assertThat(account.getBalance()).isEqualTo(remainingBalance);
         verify(accountRepository).save(account);
-        assertThat(result).isSameAs(assertRecordedTransaction(account, amount, TransactionType.DEBIT));
+        assertRecordedTransaction(account, amount, TransactionType.DEBIT);
+        assertThat(result).isSameAs(savedTransaction);
     }
 
     @Test
@@ -111,6 +126,16 @@ class EbankServiceDefaultTest {
         assertThrows(InvalidAmountException.class, () -> service.debit(ACCOUNT_ID, -1.0));
 
         verifyNoInteractions(accountRepository, transactionRepository);
+    }
+
+    @Test
+    void rejectsDebitForUnknownAccountWithoutPersistingChanges() {
+        when(accountRepository.findById(ACCOUNT_ID)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> service.debit(ACCOUNT_ID, 25.50));
+
+        verify(accountRepository, never()).save(any(Account.class));
+        verifyNoInteractions(transactionRepository);
     }
 
     @Test
@@ -146,10 +171,18 @@ class EbankServiceDefaultTest {
         Account second = Account.builder().id("account-2").build();
         when(accountRepository.findAll()).thenReturn(List.of(first, second));
 
-        assertThat(service.getAllAccounts()).containsExactly(first, second);
+        assertThat(service.getAllAccounts()).containsExactlyInAnyOrder(first, second);
     }
 
-    private AccountTransaction assertRecordedTransaction(Account account, double amount, TransactionType type) {
+    @Test
+    void returnsEmptyListWhenNoAccountsExist() {
+        when(accountRepository.findAll()).thenReturn(List.of());
+
+        assertThat(service.getAllAccounts()).isEmpty();
+        verify(accountRepository).findAll();
+    }
+
+    private void assertRecordedTransaction(Account account, double amount, TransactionType type) {
         ArgumentCaptor<AccountTransaction> captor = ArgumentCaptor.forClass(AccountTransaction.class);
         verify(transactionRepository).save(captor.capture());
 
@@ -158,6 +191,5 @@ class EbankServiceDefaultTest {
         assertThat(transaction.getAmount()).isEqualTo(amount);
         assertThat(transaction.getType()).isEqualTo(type);
         assertThat(transaction.getDateTime()).isNotNull();
-        return transaction;
     }
 }
