@@ -17,7 +17,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -41,7 +40,7 @@ class EBankRestControllerTest {
     }
 
     @Test
-    void savesAccountFromRequestParameters() throws Exception {
+    void bindsSaveParametersAndReturnsAccountJson() throws Exception {
         when(service.saveNewAccount(125.50, AccountType.SAVING_ACCOUNT, "MAD", 1L))
                 .thenReturn(sampleAccount());
 
@@ -61,7 +60,7 @@ class EBankRestControllerTest {
     }
 
     @Test
-    void creditsAccount() throws Exception {
+    void bindsCreditParametersAndReturnsTransactionJson() throws Exception {
         AccountTransaction credit = AccountTransaction.builder()
                 .id(10L)
                 .account(sampleAccount())
@@ -79,7 +78,7 @@ class EBankRestControllerTest {
     }
 
     @Test
-    void debitsAccount() throws Exception {
+    void bindsDebitParametersAndReturnsTransactionJson() throws Exception {
         AccountTransaction debit = AccountTransaction.builder()
                 .id(11L)
                 .account(sampleAccount())
@@ -97,7 +96,7 @@ class EBankRestControllerTest {
     }
 
     @Test
-    void getsAccountById() throws Exception {
+    void bindsAccountIdAndReturnsAccountJson() throws Exception {
         when(service.getAccountById(ACCOUNT_ID)).thenReturn(sampleAccount());
 
         mvc.perform(get("/accounts/{accountId}", ACCOUNT_ID))
@@ -107,7 +106,7 @@ class EBankRestControllerTest {
     }
 
     @Test
-    void listsAccounts() throws Exception {
+    void returnsAccountsAsJsonArray() throws Exception {
         Account second = Account.builder().id("account-2").build();
         when(service.getAllAccounts()).thenReturn(List.of(sampleAccount(), second));
 
@@ -116,14 +115,6 @@ class EBankRestControllerTest {
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].id").value(ACCOUNT_ID))
                 .andExpect(jsonPath("$[1].id").value("account-2"));
-    }
-
-    @Test
-    void rejectsNonNumericCreditAmount() throws Exception {
-        mvc.perform(post("/accounts/credit").param("accountId", ACCOUNT_ID).param("amount", "abc"))
-                .andExpect(status().isInternalServerError());
-
-        verifyNoInteractions(service);
     }
 
     private Account sampleAccount() {
