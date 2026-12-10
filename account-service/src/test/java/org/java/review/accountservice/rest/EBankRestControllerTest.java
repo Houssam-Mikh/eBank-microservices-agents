@@ -5,6 +5,7 @@ import org.java.review.accountservice.domain.AccountStatus;
 import org.java.review.accountservice.domain.AccountTransaction;
 import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.domain.TransactionType;
+import org.java.review.accountservice.exceptions.AccountNotFoundException;
 import org.java.review.accountservice.service.EbankServiceDefault;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,10 +16,15 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -52,17 +58,20 @@ class EBankRestControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.createdAt").exists())
                 .andExpect(jsonPath("$.balance").value(125.50))
                 .andExpect(jsonPath("$.type").value("SAVING_ACCOUNT"))
                 .andExpect(jsonPath("$.status").value("CREATED"))
                 .andExpect(jsonPath("$.currency").value("MAD"))
-                .andExpect(jsonPath("$.customerId").value(1));
+                .andExpect(jsonPath("$.customerId").value(1))
+                .andExpect(jsonPath("$.closedAt").doesNotHaveJsonPath());
     }
 
     @Test
     void bindsCreditParametersAndReturnsTransactionJson() throws Exception {
         AccountTransaction credit = AccountTransaction.builder()
                 .id(10L)
+                .dateTime(LocalDateTime.of(2026, 1, 1, 12, 0))
                 .account(sampleAccount())
                 .type(TransactionType.CREDIT)
                 .amount(25.50)
@@ -72,9 +81,12 @@ class EBankRestControllerTest {
         mvc.perform(post("/accounts/credit").param("accountId", ACCOUNT_ID).param("amount", "25.50"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.dateTime").exists())
                 .andExpect(jsonPath("$.type").value("CREDIT"))
                 .andExpect(jsonPath("$.amount").value(25.50))
-                .andExpect(jsonPath("$.account.id").value(ACCOUNT_ID));
+                .andExpect(jsonPath("$.account.id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.account.balance").value(125.50))
+                .andExpect(jsonPath("$.account.closedAt").doesNotHaveJsonPath());
     }
 
     @Test
@@ -117,9 +129,45 @@ class EBankRestControllerTest {
                 .andExpect(jsonPath("$[1].id").value("account-2"));
     }
 
+    @Test
+    void bindsPatchBodyAndReturnsUpdatedAccount() throws Exception {
+        Account account = sampleAccount();
+        account.setStatus(AccountStatus.ACTIVATED);
+        when(service.updateAccount(ACCOUNT_ID, null, AccountStatus.ACTIVATED)).thenReturn(account);
+
+        mvc.perform(patch("/accounts/{accountId}", ACCOUNT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "ACTIVATED"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(ACCOUNT_ID))
+                .andExpect(jsonPath("$.status").value("ACTIVATED"))
+                .andExpect(jsonPath("$.closedAt").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void closesAccountAndReturnsNoContent() throws Exception {
+        mvc.perform(delete("/accounts/{accountId}", ACCOUNT_ID))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(service).deleteAccount(ACCOUNT_ID);
+    }
+
+    @Test
+    void returnsNotFoundWhenAccountCannotBeDeleted() throws Exception {
+        doThrow(new AccountNotFoundException("AccountNotFound")).when(service).deleteAccount(ACCOUNT_ID);
+
+        mvc.perform(delete("/accounts/{accountId}", ACCOUNT_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorMessage").value("AccountNotFound"));
+    }
+
     private Account sampleAccount() {
         return Account.builder()
                 .id(ACCOUNT_ID)
+                .createdAt(LocalDateTime.of(2026, 1, 1, 10, 0))
                 .balance(125.50)
                 .type(AccountType.SAVING_ACCOUNT)
                 .status(AccountStatus.CREATED)

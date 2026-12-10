@@ -2,13 +2,12 @@ package org.java.review.accountservice.rest;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AllArgsConstructor;
-import org.java.review.accountservice.domain.Account;
-import org.java.review.accountservice.domain.AccountTransaction;
 import org.java.review.accountservice.domain.AccountType;
+import org.java.review.accountservice.exceptions.AccountNotFoundException;
 import org.java.review.accountservice.service.EbankServiceDefault;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.function.EntityResponse;
 
 import java.util.List;
 import java.util.Map;
@@ -25,30 +24,48 @@ public class EBankRestController {
 
 
     @PostMapping("/save")
-    public Account saveNewAccount(double initialBalance, AccountType type, String currency, Long customerId) {
-        return ebankService.saveNewAccount(initialBalance, type, currency, customerId);
+    public AccountResponse saveNewAccount(double initialBalance, AccountType type, String currency, Long customerId) {
+        return AccountResponse.from(ebankService.saveNewAccount(initialBalance, type, currency, customerId));
     }
 
     @PostMapping("/credit")
-    public AccountTransaction credit(String accountId, double amount) {
-        return ebankService.credit(accountId, amount);
+    public AccountTransactionResponse credit(String accountId, double amount) {
+        return AccountTransactionResponse.from(ebankService.credit(accountId, amount));
     }
 
     @PostMapping("/debit")
-    public AccountTransaction debit(String accountId, double amount) {
-        return ebankService.debit(accountId, amount);
+    public AccountTransactionResponse debit(String accountId, double amount) {
+        return AccountTransactionResponse.from(ebankService.debit(accountId, amount));
     }
 
     @GetMapping("/{accountId}")
-    public Account getAccountById(@PathVariable String accountId) {
-        return ebankService.getAccountById(accountId);
+    public AccountResponse getAccountById(@PathVariable String accountId) {
+        return AccountResponse.from(ebankService.getAccountById(accountId));
     }
 
     @GetMapping("")
-    public List<Account> getAllAccounts() {
-        return ebankService.getAllAccounts();
+    public List<AccountResponse> getAllAccounts() {
+        return ebankService.getAllAccounts().stream()
+                .map(AccountResponse::from)
+                .toList();
     }
 
+    @PatchMapping("/{accountId}")
+    public AccountResponse updateAccount(@PathVariable String accountId, @RequestBody UpdateAccountRequest request) {
+        return AccountResponse.from(ebankService.updateAccount(accountId, request.type(), request.status()));
+    }
+
+    @DeleteMapping("/{accountId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAccount(@PathVariable String accountId) {
+        ebankService.deleteAccount(accountId);
+    }
+
+    @ExceptionHandler(AccountNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Map<String, String> handleAccountNotFound(AccountNotFoundException exception) {
+        return Map.of("errorMessage", exception.getMessage());
+    }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity handleException(Exception e) {
