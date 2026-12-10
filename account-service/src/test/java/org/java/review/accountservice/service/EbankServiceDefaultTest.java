@@ -7,6 +7,7 @@ import org.java.review.accountservice.domain.AccountType;
 import org.java.review.accountservice.domain.TransactionType;
 import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
+import org.java.review.accountservice.exceptions.AccountStateConflictException;
 import org.java.review.accountservice.exceptions.BalanceNotSufficientException;
 import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
 import org.java.review.accountservice.exceptions.InvalidAmountException;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -68,10 +70,11 @@ class EbankServiceDefaultTest {
         assertRecordedTransaction(account, initialBalance, TransactionType.CREDIT);
     }
 
-    @Test
-    void rejectsNegativeInitialBalanceBeforeAccessingRepositories() {
+    @ParameterizedTest
+    @ValueSource(doubles = {-1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void rejectsInvalidInitialBalanceBeforeAccessingRepositories(double amount) {
         assertThrows(InvalidAmountException.class,
-                () -> service.saveNewAccount(-1.0, AccountType.SAVING_ACCOUNT, "MAD", 1L));
+                () -> service.saveNewAccount(amount, AccountType.SAVING_ACCOUNT, "MAD", 1L));
 
         verifyNoInteractions(accountRepository, transactionRepository);
     }
@@ -92,9 +95,10 @@ class EbankServiceDefaultTest {
         assertThat(result).isSameAs(savedTransaction);
     }
 
-    @Test
-    void rejectsNegativeCreditBeforeAccessingRepositories() {
-        assertThrows(InvalidAmountException.class, () -> service.credit(ACCOUNT_ID, -1.0));
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void rejectsInvalidCreditBeforeAccessingRepositories(double amount) {
+        assertThrows(InvalidAmountException.class, () -> service.credit(ACCOUNT_ID, amount));
 
         verifyNoInteractions(accountRepository, transactionRepository);
     }
@@ -139,9 +143,10 @@ class EbankServiceDefaultTest {
         assertThat(result).isSameAs(savedTransaction);
     }
 
-    @Test
-    void rejectsNegativeDebitBeforeAccessingRepositories() {
-        assertThrows(InvalidAmountException.class, () -> service.debit(ACCOUNT_ID, -1.0));
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void rejectsInvalidDebitBeforeAccessingRepositories(double amount) {
+        assertThrows(InvalidAmountException.class, () -> service.debit(ACCOUNT_ID, amount));
 
         verifyNoInteractions(accountRepository, transactionRepository);
     }
@@ -185,7 +190,7 @@ class EbankServiceDefaultTest {
     @CsvSource({
             "CURRENT_ACCOUNT, ACTIVATED, CURRENT_ACCOUNT, ACTIVATED",
             "CURRENT_ACCOUNT,          , CURRENT_ACCOUNT, CREATED",
-            "               , BLOCKED  , SAVING_ACCOUNT,  BLOCKED"
+            "               , ACTIVATED, SAVING_ACCOUNT, ACTIVATED"
     })
     void updatesOnlyProvidedAccountFields(AccountType type, AccountStatus status,
                                           AccountType expectedType, AccountStatus expectedStatus) {
@@ -218,19 +223,60 @@ class EbankServiceDefaultTest {
         verifyNoInteractions(accountRepository, transactionRepository);
     }
 
+    @ParameterizedTest
+    @CsvSource({"CREATED, ACTIVATED", "ACTIVATED, BLOCKED", "BLOCKED, ACTIVATED",
+            "CREATED, CREATED", "ACTIVATED, ACTIVATED", "BLOCKED, BLOCKED"})
+    void permitsSupportedStatusChanges(AccountStatus current, AccountStatus target) {
+        Account account = Account.builder().id(ACCOUNT_ID).status(current).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.save(account)).thenReturn(account);
+
+        assertThat(service.updateAccount(ACCOUNT_ID, null, target).getStatus()).isEqualTo(target);
+        verify(accountRepository).save(account);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CREATED, BLOCKED", "ACTIVATED, CREATED", "BLOCKED, CREATED"})
+    void rejectsUnsupportedStatusChangesBeforeModifyingAnyFields(AccountStatus current, AccountStatus target) {
+        Account account = Account.builder().id(ACCOUNT_ID).status(current).type(AccountType.CURRENT_ACCOUNT).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountStateConflictException.class,
+                () -> service.updateAccount(ACCOUNT_ID, AccountType.SAVING_ACCOUNT, target));
+
+        assertThat(account.getStatus()).isEqualTo(current);
+        assertThat(account.getType()).isEqualTo(AccountType.CURRENT_ACCOUNT);
+        verify(accountRepository, never()).save(any(Account.class));
+        verifyNoInteractions(transactionRepository);
+    }
+
     @Test
     void closesAccountAndPreservesItsBalanceAndTransactions() {
-        Account account = Account.builder().id(ACCOUNT_ID).balance(125.50).build();
+        Account account = Account.builder().id(ACCOUNT_ID).status(AccountStatus.ACTIVATED).balance(0.0).build();
         when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
 
         service.deleteAccount(ACCOUNT_ID);
 
         assertThat(account.getStatus()).isEqualTo(AccountStatus.DELETED);
         assertThat(account.getClosedAt()).isNotNull();
-        assertThat(account.getBalance()).isEqualTo(125.50);
+        assertThat(account.getBalance()).isZero();
         verify(accountRepository).findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID);
         verify(accountRepository).save(account);
         verifyNoMoreInteractions(accountRepository);
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void rejectsDeletingFundedAccountAndLeavesItOpen() {
+        Account account = Account.builder().id(ACCOUNT_ID).status(AccountStatus.ACTIVATED).balance(125.50).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountStateConflictException.class, () -> service.deleteAccount(ACCOUNT_ID));
+
+        assertThat(account.getClosedAt()).isNull();
+        assertThat(account.getStatus()).isEqualTo(AccountStatus.ACTIVATED);
+        assertThat(account.getBalance()).isEqualTo(125.50);
+        verify(accountRepository, never()).save(any(Account.class));
         verifyNoInteractions(transactionRepository);
     }
 

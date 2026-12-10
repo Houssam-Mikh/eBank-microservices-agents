@@ -3,6 +3,7 @@ package org.java.review.accountservice.service;
 import lombok.AllArgsConstructor;
 import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
+import org.java.review.accountservice.exceptions.AccountStateConflictException;
 import org.java.review.accountservice.exceptions.BalanceNotSufficientException;
 import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
 import org.java.review.accountservice.exceptions.InvalidAmountException;
@@ -29,8 +30,8 @@ public class EbankServiceDefault {
 
     @Transactional
     public Account saveNewAccount(double initialBalance, AccountType type, String currency, Long customerId) {
-        if(initialBalance < 0) {
-            throw  new InvalidAmountException("The amount should be higher than or equal to ZERO");
+        if (!Double.isFinite(initialBalance) || initialBalance < 0) {
+            throw new InvalidAmountException("Initial balance must be finite and nonnegative");
         }
         Account account = Account.builder()
                 .id(UUID.randomUUID().toString())
@@ -58,14 +59,14 @@ public class EbankServiceDefault {
     @Transactional
     public AccountTransaction credit(String accountId, double amount){
 
-        if(amount < 0 ) {
-            throw new InvalidAmountException("Credit amount should be positive");
-        }
+        validateMovementAmount(amount);
 
         Account account = getActivatedAccountForUpdate(accountId);
-        account.setBalance(
-                account.getBalance() + amount
-        );
+        double updatedBalance = account.getBalance() + amount;
+        if (!Double.isFinite(updatedBalance)) {
+            throw new InvalidAmountException("Credit would exceed the supported balance range");
+        }
+        account.setBalance(updatedBalance);
         Account savedAccount =  accountRepository.save(account);
 
         AccountTransaction transaction = AccountTransaction.builder()
@@ -81,9 +82,7 @@ public class EbankServiceDefault {
     @Transactional
     public AccountTransaction debit(String accountId, double amount){
 
-        if(amount < 0 ) {
-            throw new InvalidAmountException("Debit amount should be positive");
-        }
+        validateMovementAmount(amount);
         Account account = getActivatedAccountForUpdate(accountId);
         if(account.getBalance() < amount){
             throw new BalanceNotSufficientException("Balance Not Sufficient");
@@ -109,6 +108,10 @@ public class EbankServiceDefault {
             throw new InvalidAccountStatusException("Use DELETE to close an account");
         }
         Account account = getAccountForUpdate(accountId);
+        AccountStatus currentStatus = account.getStatus();
+        if (status != null && (currentStatus == null || !currentStatus.canChangeTo(status))) {
+            throw new AccountStateConflictException("Account status cannot change from " + currentStatus + " to " + status);
+        }
         if (type != null) {
             account.setType(type);
         }
@@ -121,6 +124,9 @@ public class EbankServiceDefault {
     @Transactional
     public void deleteAccount(String accountId) {
         Account account = getAccountForUpdate(accountId);
+        if (account.getBalance() == null || account.getBalance() != 0.0) {
+            throw new AccountStateConflictException("Account balance must be zero before deletion");
+        }
         account.setStatus(AccountStatus.DELETED);
         account.setClosedAt(LocalDateTime.now());
         accountRepository.save(account);
@@ -146,6 +152,12 @@ public class EbankServiceDefault {
             throw new AccountNotActiveException();
         }
         return account;
+    }
+
+    private void validateMovementAmount(double amount) {
+        if (!Double.isFinite(amount) || amount <= 0) {
+            throw new InvalidAmountException("Amount must be finite and greater than zero");
+        }
     }
 
 }
