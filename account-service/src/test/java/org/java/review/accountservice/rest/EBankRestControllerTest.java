@@ -15,9 +15,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -191,6 +195,53 @@ class EBankRestControllerTest {
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].id").value(ACCOUNT_ID))
                 .andExpect(jsonPath("$[1].id").value("account-2"));
+    }
+
+    @Test
+    void returnsTransactionHistoryAndPaginationMetadata() throws Exception {
+        AccountTransaction debit = AccountTransaction.builder().id(5L).type(TransactionType.DEBIT)
+                .amount(25.0).account(sampleAccount()).build();
+        when(service.getAccountTransactions(ACCOUNT_ID, 1, 2))
+                .thenReturn(new PageImpl<>(List.of(debit), PageRequest.of(1, 2), 3));
+
+        mvc.perform(get("/accounts/{accountId}/transactions", ACCOUNT_ID).param("page", "1").param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(5))
+                .andExpect(jsonPath("$.content[0].type").value("DEBIT"))
+                .andExpect(jsonPath("$.content[0].amount").value(25.0));
+    }
+
+    @Test
+    void usesDefaultPaginationWhenParametersAreMissing() throws Exception {
+        when(service.getAccountTransactions(ACCOUNT_ID, 0, 20)).thenReturn(Page.empty(PageRequest.of(0, 20)));
+
+        mvc.perform(get("/accounts/{accountId}/transactions", ACCOUNT_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(20))
+                .andExpect(jsonPath("$.totalElements").value(0))
+                .andExpect(jsonPath("$.content").isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"page,-1", "page,abc", "page,2147483647", "size,0", "size,101"})
+    void rejectsInvalidTransactionHistoryPagination(String name, String value) throws Exception {
+        mvc.perform(get("/accounts/{accountId}/transactions", ACCOUNT_ID).param(name, value))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void returnsNotFoundForTransactionHistoryOfMissingOrClosedAccount() throws Exception {
+        when(service.getAccountTransactions(ACCOUNT_ID, 0, 20)).thenThrow(new AccountNotFoundException("AccountNotFound"));
+
+        mvc.perform(get("/accounts/{accountId}/transactions", ACCOUNT_ID)).andExpect(status().isNotFound());
     }
 
     @Test

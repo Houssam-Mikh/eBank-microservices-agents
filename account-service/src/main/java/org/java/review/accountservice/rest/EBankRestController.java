@@ -56,6 +56,13 @@ public class EBankRestController {
         return AccountResponse.from(ebankService.getAccountById(accountId));
     }
 
+    @GetMapping("/{accountId}/transactions")
+    public TransactionHistoryResponse getAccountTransactions(
+            @PathVariable String accountId, @Valid @ModelAttribute @ParameterObject TransactionHistoryRequest request) {
+        return TransactionHistoryResponse.from(
+                ebankService.getAccountTransactions(accountId, request.page(), request.size()));
+    }
+
     @GetMapping("")
     public List<AccountResponse> getAllAccounts() {
         return ebankService.getAllAccounts().stream()
