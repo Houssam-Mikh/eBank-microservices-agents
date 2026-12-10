@@ -3,7 +3,9 @@ package org.java.review.accountservice.rest;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.AllArgsConstructor;
 import org.java.review.accountservice.domain.AccountType;
+import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
+import org.java.review.accountservice.exceptions.InvalidAccountStatusException;
 import org.java.review.accountservice.service.EbankServiceDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -64,6 +66,18 @@ public class EBankRestController {
     @ExceptionHandler(AccountNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public Map<String, String> handleAccountNotFound(AccountNotFoundException exception) {
+        return Map.of("errorMessage", exception.getMessage());
+    }
+
+    @ExceptionHandler(AccountNotActiveException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleAccountNotActive(AccountNotActiveException exception) {
+        return Map.of("errorMessage", exception.getMessage());
+    }
+
+    @ExceptionHandler(InvalidAccountStatusException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> handleInvalidAccountStatus(InvalidAccountStatusException exception) {
         return Map.of("errorMessage", exception.getMessage());
     }
 
