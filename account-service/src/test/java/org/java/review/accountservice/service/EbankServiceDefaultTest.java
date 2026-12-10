@@ -23,6 +23,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -293,6 +297,26 @@ class EbankServiceDefaultTest {
         when(accountRepository.findByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class, () -> service.getAccountById(ACCOUNT_ID));
+    }
+
+    @Test
+    void requestsTransactionPageOrderedByDateAndIdDescending() {
+        Account account = Account.builder().id(ACCOUNT_ID).build();
+        PageRequest request = PageRequest.of(1, 2, Sort.Direction.DESC, "dateTime", "id");
+        Page<AccountTransaction> page = new PageImpl<>(List.of(AccountTransaction.builder().id(1L).build()), request, 3);
+        when(accountRepository.findByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(transactionRepository.findByAccountId(ACCOUNT_ID, request)).thenReturn(page);
+
+        assertThat(service.getAccountTransactions(ACCOUNT_ID, 1, 2)).isSameAs(page);
+    }
+
+    @Test
+    void rejectsTransactionHistoryForMissingOrClosedAccount() {
+        when(accountRepository.findByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.empty());
+
+        assertThrows(AccountNotFoundException.class, () -> service.getAccountTransactions(ACCOUNT_ID, 0, 20));
+
+        verifyNoInteractions(transactionRepository);
     }
 
     @Test

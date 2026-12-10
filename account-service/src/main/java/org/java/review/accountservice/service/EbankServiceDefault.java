@@ -10,6 +10,9 @@ import org.java.review.accountservice.exceptions.InvalidAmountException;
 import org.java.review.accountservice.domain.*;
 import org.java.review.accountservice.repository.AccountRepository;
 import org.java.review.accountservice.repository.TransactionRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -135,6 +138,13 @@ public class EbankServiceDefault {
     public Account getAccountById(String accountId) {
         return accountRepository.findByIdAndClosedAtIsNull(accountId)
                 .orElseThrow(() -> new AccountNotFoundException("AccountNotFound"));
+    }
+
+    @Transactional(readOnly = true)
+    public Page<AccountTransaction> getAccountTransactions(String accountId, int page, int size) {
+        getAccountById(accountId);
+        PageRequest newestFirst = PageRequest.of(page, size, Sort.Direction.DESC, "dateTime", "id");
+        return transactionRepository.findByAccountId(accountId, newestFirst);
     }
 
     public List<Account> getAllAccounts(){
