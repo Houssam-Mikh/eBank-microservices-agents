@@ -7,7 +7,7 @@ import org.java.review.accountservice.dto.AccountMovementRequest;
 import org.java.review.accountservice.dto.AccountResponse;
 import org.java.review.accountservice.dto.AccountTransactionResponse;
 import org.java.review.accountservice.dto.CreateAccountRequest;
-import org.java.review.accountservice.dto.TransactionHistoryRequest;
+import org.java.review.accountservice.dto.PaginationRequest;
 import org.java.review.accountservice.dto.TransactionHistoryResponse;
 import org.java.review.accountservice.dto.UpdateAccountRequest;
 import org.java.review.accountservice.exceptions.AccountNotActiveException;
@@ -65,7 +65,7 @@ public class EBankRestController {
 
     @GetMapping("/{accountId}/transactions")
     public TransactionHistoryResponse getAccountTransactions(
-            @PathVariable String accountId, @Valid @ModelAttribute @ParameterObject TransactionHistoryRequest request) {
+            @PathVariable String accountId, @Valid @ModelAttribute @ParameterObject PaginationRequest request) {
         return TransactionHistoryResponse.from(
                 ebankService.getAccountTransactions(accountId, request.page(), request.size()));
     }

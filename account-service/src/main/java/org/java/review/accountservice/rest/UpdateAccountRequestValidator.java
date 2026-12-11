@@ -14,7 +14,7 @@ final class UpdateAccountRequestValidator implements Validator {
     @Override
     public void validate(Object target, Errors errors) {
         UpdateAccountRequest request = (UpdateAccountRequest) target;
-        if (request.type() == null && request.status() == null) {
+        if (!request.hasChanges()) {
             errors.reject("emptyAccountUpdate", "Provide at least one of type or status");
         }
     }
