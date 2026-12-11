@@ -1,4 +1,4 @@
-import type { operations } from "./generated/openapi.js";
+import type { operations } from "../generated/openapi.js";
 
 type CreateCustomerOperation = operations["createCustomer"];
 type GetCustomerOperation = operations["getCustomerById"];
@@ -7,3 +7,8 @@ export type CreateCustomerBody = CreateCustomerOperation["requestBody"]["content
 export type Customer = GetCustomerOperation["responses"][200]["content"]["application/json"];
 export type CustomerId = GetCustomerOperation["parameters"]["path"]["id"];
 export type CustomerApiError = GetCustomerOperation["responses"][400]["content"]["application/json"];
+
+export const invalidRequest: CustomerApiError = {
+  code: "VALIDATION_ERROR",
+  errorMessage: "The request contains invalid fields.",
+};
