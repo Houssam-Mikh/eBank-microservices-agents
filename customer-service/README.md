@@ -40,9 +40,10 @@ The migration creates the table, the identity column that generates customer IDs
 
 ## Step 3. Follow a request through the code
 
-1. [app.ts](src/app.ts) defines the Fastify routes. Fastify checks the actual POST body at runtime, and the GET handler checks that the path ID is a positive 32-bit integer. [contract.ts](src/contract.ts) gives TypeScript the request and response types generated from OpenAPI.
-2. [customer-repository.ts](src/customer-repository.ts) executes parameterized SQL through a PostgreSQL connection pool. The POST inserts the record and returns it using `RETURNING`. A duplicate email leaves the existing row untouched and returns `409 Conflict`. The GET selects by primary key and returns `404 Not Found` if the query finds no row.
-3. [server.ts](src/server.ts) checks that the database and table are reachable before listening, and closes the pool on shutdown.
+1. [customer.routes.ts](src/customers/customer.routes.ts) validates the POST body and GET path ID, calls the service, and translates its outcomes into HTTP responses. [customer.contract.ts](src/customers/customer.contract.ts) exposes the request and response types generated from OpenAPI.
+2. [customer.service.ts](src/customers/customer.service.ts) trims the customer name and turns repository results into business outcomes such as a duplicate email or a missing customer. The service receives a repository as an argument, so it can run independently of Fastify.
+3. [customer.repository.ts](src/customers/customer.repository.ts) runs parameterized SQL. The insert stores the email in lowercase and returns the created row. PostgreSQL enforces email uniqueness even during concurrent requests. The lookup selects by primary key.
+4. [app.ts](src/app.ts) creates and connects the repository, service, and routes. [server.ts](src/server.ts) checks that PostgreSQL is ready before listening and closes the connection pool on shutdown.
 
 ## Step 4. Build, run, and try the API
 
