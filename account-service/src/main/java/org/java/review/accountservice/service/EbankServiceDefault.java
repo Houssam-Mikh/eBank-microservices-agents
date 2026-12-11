@@ -36,8 +36,32 @@ public class EbankServiceDefault {
         if (!Double.isFinite(initialBalance) || initialBalance < 0) {
             throw new InvalidAmountException("Initial balance must be finite and nonnegative");
         }
+        accountRepository.lockCustomerAccounts(customerId);
+        requireAvailableType(customerId, type);
+        return createAccount(UUID.randomUUID().toString(), initialBalance, type, currency, customerId);
+    }
+
+    @Transactional
+    public Account provisionInitialAccount(Long customerId, UUID accountId, AccountType type) {
+        accountRepository.lockCustomerAccounts(customerId);
+        String id = accountId.toString();
+        var existing = accountRepository.findById(id);
+        if (existing.isPresent()) {
+            Account account = existing.get();
+            if (!customerId.equals(account.getCustomerId()) || account.getClosedAt() != null) {
+                throw new AccountStateConflictException("Initial account reservation cannot be reused");
+            }
+            return account;
+        }
+        if (accountRepository.countByCustomerIdAndClosedAtIsNull(customerId) != 0) {
+            throw new AccountStateConflictException("Customer ID already has an open account");
+        }
+        return createAccount(id, 0.0, type, "MAD", customerId);
+    }
+
+    private Account createAccount(String id, double initialBalance, AccountType type, String currency, Long customerId) {
         Account account = Account.builder()
-                .id(UUID.randomUUID().toString())
+                .id(id)
                 .balance(initialBalance)
                 .type(type)
                 .status(AccountStatus.CREATED)
@@ -115,7 +139,9 @@ public class EbankServiceDefault {
         if (status != null && (currentStatus == null || !currentStatus.canChangeTo(status))) {
             throw new AccountStateConflictException("Account status cannot change from " + currentStatus + " to " + status);
         }
-        if (type != null) {
+        if (type != null && type != account.getType()) {
+            accountRepository.lockCustomerAccounts(account.getCustomerId());
+            requireAvailableType(account.getCustomerId(), type);
             account.setType(type);
         }
         if (status != null) {
@@ -129,6 +155,10 @@ public class EbankServiceDefault {
         Account account = getAccountForUpdate(accountId);
         if (account.getBalance() == null || account.getBalance() != 0.0) {
             throw new AccountStateConflictException("Account balance must be zero before deletion");
+        }
+        accountRepository.lockCustomerAccounts(account.getCustomerId());
+        if (accountRepository.countByCustomerIdAndClosedAtIsNull(account.getCustomerId()) <= 1) {
+            throw new AccountStateConflictException("A customer must keep at least one open account");
         }
         account.setStatus(AccountStatus.DELETED);
         account.setClosedAt(LocalDateTime.now());
@@ -149,6 +179,16 @@ public class EbankServiceDefault {
 
     public List<Account> getAllAccounts(){
         return accountRepository.findAllByClosedAtIsNull();
+    }
+
+    public List<Account> getAccountsByCustomerId(Long customerId) {
+        return accountRepository.findAllByCustomerIdAndClosedAtIsNullOrderByCreatedAtAscIdAsc(customerId);
+    }
+
+    private void requireAvailableType(Long customerId, AccountType type) {
+        if (accountRepository.existsByCustomerIdAndTypeAndClosedAtIsNull(customerId, type)) {
+            throw new AccountStateConflictException("Customer already has an open " + type);
+        }
     }
 
     private Account getAccountForUpdate(String accountId) {

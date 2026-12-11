@@ -27,7 +27,9 @@ paths:
       summary: Create a customer
       description: >
         Trims surrounding whitespace from the name and stores the email in lowercase.
-        Email addresses are unique regardless of letter case.
+        Creates a zero-balance account in MAD of the requested type before making the
+        customer visible. Retry a failed provisioning request with the same name, email,
+        and account type.
       requestBody:
         required: true
         content:
@@ -37,6 +39,7 @@ paths:
             example:
               name: Amal Example
               email: amal@example.test
+              initialAccountType: CURRENT_ACCOUNT
       responses:
         '201':
           description: Customer created.
@@ -58,7 +61,7 @@ paths:
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '409':
-          description: The normalized email is already assigned to a customer.
+          description: The email is already in use or the initial account reservation conflicts.
           content:
             application/json:
               schema:
@@ -68,6 +71,39 @@ paths:
                 errorMessage: A customer with this email already exists.
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AccountServiceUnavailable'
+  /customers/{id}/accounts:
+    get:
+      operationId: listCustomerAccounts
+      summary: List a customer's open accounts
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/CustomerId'
+      responses:
+        '200':
+          description: The customer's open accounts.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          description: No provisioned customer exists for the supplied ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AccountServiceUnavailable'
   /customers/{id}:
     get:
       operationId: getCustomerById
@@ -106,6 +142,12 @@ paths:
           $ref: '#/components/responses/InternalError'
 components:
   responses:
+    AccountServiceUnavailable:
+      description: The service could not obtain a response from account-service.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
     InvalidRequest:
       description: The request body or customer ID is invalid.
       content:
@@ -144,12 +186,36 @@ components:
     CreateCustomer:
       type: object
       additionalProperties: false
-      required: [name, email]
+      required: [name, email, initialAccountType]
       properties:
         name:
           $ref: '#/components/schemas/CustomerName'
         email:
           $ref: '#/components/schemas/CustomerEmail'
+        initialAccountType:
+          $ref: '#/components/schemas/AccountType'
+    AccountType:
+      type: string
+      enum: [CURRENT_ACCOUNT, SAVING_ACCOUNT]
+    Account:
+      type: object
+      required: [id, createdAt, balance, type, status, currency, customerId]
+      properties:
+        id:
+          type: string
+        createdAt:
+          type: string
+        balance:
+          type: number
+        type:
+          $ref: '#/components/schemas/AccountType'
+        status:
+          type: string
+          enum: [CREATED, ACTIVATED, BLOCKED]
+        currency:
+          type: string
+        customerId:
+          $ref: '#/components/schemas/CustomerId'
     Customer:
       type: object
       additionalProperties: false
@@ -168,7 +234,7 @@ components:
       properties:
         code:
           type: string
-          enum: [VALIDATION_ERROR, CUSTOMER_NOT_FOUND, EMAIL_ALREADY_EXISTS, INTERNAL_ERROR]
+          enum: [VALIDATION_ERROR, CUSTOMER_NOT_FOUND, EMAIL_ALREADY_EXISTS, INTERNAL_ERROR, ACCOUNT_PROVISIONING_CONFLICT, ACCOUNT_SERVICE_UNAVAILABLE]
         errorMessage:
           type: string
           minLength: 1

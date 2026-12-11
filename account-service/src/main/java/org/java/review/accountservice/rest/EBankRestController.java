@@ -1,15 +1,19 @@
 package org.java.review.accountservice.rest;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import org.java.review.accountservice.dto.AccountMovementRequest;
+import org.java.review.accountservice.dto.AccountListRequest;
 import org.java.review.accountservice.dto.AccountResponse;
 import org.java.review.accountservice.dto.AccountTransactionResponse;
 import org.java.review.accountservice.dto.CreateAccountRequest;
+import org.java.review.accountservice.dto.InitialAccountRequest;
 import org.java.review.accountservice.dto.TransactionHistoryRequest;
 import org.java.review.accountservice.dto.TransactionHistoryResponse;
 import org.java.review.accountservice.dto.UpdateAccountRequest;
+import org.java.review.accountservice.domain.Account;
 import org.java.review.accountservice.exceptions.AccountNotActiveException;
 import org.java.review.accountservice.exceptions.AccountNotFoundException;
 import org.java.review.accountservice.exceptions.AccountStateConflictException;
@@ -48,6 +52,13 @@ public class EBankRestController {
                 request.initialBalance().doubleValue(), request.type(), request.currency(), request.customerId()));
     }
 
+    @Hidden
+    @PutMapping("/internal/initial-account")
+    public AccountResponse provisionInitialAccount(@Valid @RequestBody InitialAccountRequest request) {
+        return AccountResponse.from(ebankService.provisionInitialAccount(
+                request.customerId(), request.accountId(), request.type()));
+    }
+
     @PostMapping("/credit")
     public AccountTransactionResponse credit(@Valid @ModelAttribute @ParameterObject AccountMovementRequest request) {
         return AccountTransactionResponse.from(ebankService.credit(request.accountId(), request.amount().doubleValue()));
@@ -71,8 +82,11 @@ public class EBankRestController {
     }
 
     @GetMapping("")
-    public List<AccountResponse> getAllAccounts() {
-        return ebankService.getAllAccounts().stream()
+    public List<AccountResponse> getAllAccounts(@Valid @ModelAttribute @ParameterObject AccountListRequest request) {
+        List<Account> accounts = request.customerId() == null
+                ? ebankService.getAllAccounts()
+                : ebankService.getAccountsByCustomerId(Long.parseLong(request.customerId()));
+        return accounts.stream()
                 .map(AccountResponse::from)
                 .toList();
     }

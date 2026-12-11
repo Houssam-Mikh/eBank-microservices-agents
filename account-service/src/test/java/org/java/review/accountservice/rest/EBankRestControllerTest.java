@@ -198,6 +198,26 @@ class EBankRestControllerTest {
     }
 
     @Test
+    void filtersAccountsByCustomerId() throws Exception {
+        when(service.getAccountsByCustomerId(42L)).thenReturn(List.of(sampleAccount()));
+
+        mvc.perform(get("/accounts").param("customerId", "42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(ACCOUNT_ID));
+        verify(service).getAccountsByCustomerId(42L);
+    }
+
+    @Test
+    void rejectsMalformedCustomerFilters() throws Exception {
+        for (String customerId : List.of("", "0", "-1", "abc", "9223372036854775808")) {
+            mvc.perform(get("/accounts").param("customerId", customerId))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void returnsTransactionHistoryAndPaginationMetadata() throws Exception {
         AccountTransaction debit = AccountTransaction.builder().id(5L).type(TransactionType.DEBIT)
                 .amount(25.0).account(sampleAccount()).build();

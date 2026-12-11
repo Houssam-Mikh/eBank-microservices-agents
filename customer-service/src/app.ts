@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import express, { type ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
 import swaggerUi from "swagger-ui-express";
+import { AccountServiceError, createAccountClient } from "./customers/account.client.js";
 import { invalidRequest, type CustomerApiError } from "./customers/customer.contract.js";
 import { createCustomerRepository } from "./customers/customer.repository.js";
 import { registerCustomerRoutes } from "./customers/customer.routes.js";
@@ -9,7 +10,11 @@ import { createCustomerService } from "./customers/customer.service.js";
 
 const openApiPath = fileURLToPath(new URL("../openapi.yaml", import.meta.url));
 
-export function createApp(database: Pool, logger = false) {
+export function createApp(
+  database: Pool,
+  logger = false,
+  accounts = createAccountClient(process.env.ACCOUNT_SERVICE_URL ?? "http://127.0.0.1:8082"),
+) {
   const app = express();
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
@@ -25,7 +30,7 @@ export function createApp(database: Pool, logger = false) {
   }
 
   const repository = createCustomerRepository(database);
-  const service = createCustomerService(repository);
+  const service = createCustomerService(repository, accounts);
   registerCustomerRoutes(app, service);
 
   app.get("/openapi.yaml", (_request, response) => {
@@ -49,6 +54,13 @@ export function createApp(database: Pool, logger = false) {
   const handleError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
     if (response.headersSent) {
       next(error);
+      return;
+    }
+    if (error instanceof AccountServiceError) {
+      const body: CustomerApiError = error.status === 409
+        ? { code: "ACCOUNT_PROVISIONING_CONFLICT", errorMessage: "The initial account could not be reserved." }
+        : { code: "ACCOUNT_SERVICE_UNAVAILABLE", errorMessage: "Account service is unavailable. Please retry." };
+      response.status(error.status).json(body);
       return;
     }
     if (error instanceof Error && "statusCode" in error &&

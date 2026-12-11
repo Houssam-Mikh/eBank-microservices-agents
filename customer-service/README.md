@@ -13,6 +13,38 @@ This Node.js, TypeScript, and Express service manages customer records. It owns 
 [Swagger UI](http://localhost:8083/api-docs) lists all endpoints and lets you send requests from the browser when the service is running.
 
 [openapi.yaml](openapi.yaml) defines the request and response shapes, status codes, and examples.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /customers` | Accepts `name`, `email`, and `initialAccountType`. Returns `201` after creating the first account. |
+| `GET /customers` | Lists provisioned customers by ID. |
+| `GET /customers/{id}` | Gets a provisioned customer by ID. |
+| `GET /customers/{id}/accounts` | Lists open accounts through account-service. Returns `404` for an unknown or pending customer. |
+
+Choose `CURRENT_ACCOUNT` or `SAVING_ACCOUNT` for the first account. It opens with a zero balance in MAD. If account-service is unavailable, POST returns `503`. Retry with the same name, email, and account type to use the same reservation. The customer is hidden from read endpoints until provisioning succeeds.
+
+## Run locally
+
+Start [account-service](../account-service/README.md) and set `CUSTOMER_DB_URL` in `customer-service/.env`. You can override the account service address with `ACCOUNT_SERVICE_URL`. The default is `http://127.0.0.1:8082`.
+
+```powershell
+npm.cmd ci
+npm.cmd run db:migrate
+npm.cmd run build
+npm.cmd start
+```
+
+## Upgrade existing data
+
+The second customer migration preserves existing records and marks them pending. Check legacy IDs in both databases before accepting new registrations. For each previously verified customer with an open account, mark the matching row as provisioned in `customers_db`.
+
+```sql
+UPDATE customers SET provisioned = true
+WHERE id = 42 AND initial_account_type IS NULL;
+```
+
+For a legacy customer with zero open accounts, resend `POST /customers` with the same name and email and the desired first account type. If old sample accounts reference IDs ahead of the customer ID sequence, align the sequence in `customers_db` with the maximum ID across both databases before creating new customers. This prevents an unrelated account from blocking a new customer's reservation.
+
 ## Follow a request through the code
 
 1. [customer.routes.ts](src/customers/customer.routes.ts) registers the Express routes. Express parses JSON, Ajv validates the POST body, and the GET-by-ID route checks the path ID. The routes call the service and translate its outcomes into HTTP responses. [customer.contract.ts](src/customers/customer.contract.ts) exposes the request and response types generated from OpenAPI.
