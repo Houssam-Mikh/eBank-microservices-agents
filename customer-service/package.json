@@ -1,0 +1,28 @@
+{
+  "name": "ebank-customer-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "contract:types": "openapi-typescript openapi.yaml --output src/generated/openapi.d.ts",
+    "check": "npm run contract:types && tsc --noEmit",
+    "build": "npm run contract:types && tsc",
+    "db:migrate": "node --env-file-if-exists=.env ./node_modules/node-pg-migrate/bin/node-pg-migrate.js up --database-url-var CUSTOMER_DB_URL",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "test:integration": "npm run build && node --test test/customer-api.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "fastify": "5.12.9",
+    "node-pg-migrate": "9.0.1",
+    "pg": "8.23.1"
+  }
+}

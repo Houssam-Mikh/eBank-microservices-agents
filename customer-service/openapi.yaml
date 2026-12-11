@@ -1,0 +1,160 @@
+openapi: 3.1.0
+info:
+  title: eBank Customer Service API
+  version: 0.1.0
+  description: Create and retrieve customer records owned by customer-service.
+servers:
+  - url: http://localhost:8083
+    description: Local development URL
+paths:
+  /customers:
+    post:
+      operationId: createCustomer
+      summary: Create a customer
+      description: >
+        Trims surrounding whitespace from the name and stores the email in lowercase.
+        Email addresses are unique regardless of letter case.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCustomer'
+            example:
+              name: Amal Example
+              email: amal@example.test
+      responses:
+        '201':
+          description: Customer created.
+          headers:
+            Location:
+              required: true
+              description: Relative URL of the new customer.
+              schema:
+                type: string
+              example: /customers/42
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+              example:
+                id: 42
+                name: Amal Example
+                email: amal@example.test
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '409':
+          description: The normalized email is already assigned to a customer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: EMAIL_ALREADY_EXISTS
+                errorMessage: A customer with this email already exists.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /customers/{id}:
+    get:
+      operationId: getCustomerById
+      summary: Get a customer by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Positive customer ID.
+          schema:
+            $ref: '#/components/schemas/CustomerId'
+          example: 42
+      responses:
+        '200':
+          description: Customer found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+              example:
+                id: 42
+                name: Amal Example
+                email: amal@example.test
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          description: No customer exists for the supplied valid ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: CUSTOMER_NOT_FOUND
+                errorMessage: Customer not found.
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  responses:
+    InvalidRequest:
+      description: The request body or customer ID is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: VALIDATION_ERROR
+            errorMessage: The request contains invalid fields.
+    InternalError:
+      description: The service could not complete the request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: INTERNAL_ERROR
+            errorMessage: The request could not be completed.
+  schemas:
+    CustomerId:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+    CustomerName:
+      type: string
+      minLength: 1
+      maxLength: 120
+      pattern: '\S'
+      not:
+        pattern: '\u0000'
+    CustomerEmail:
+      type: string
+      format: email
+      maxLength: 254
+    CreateCustomer:
+      type: object
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          $ref: '#/components/schemas/CustomerName'
+        email:
+          $ref: '#/components/schemas/CustomerEmail'
+    Customer:
+      type: object
+      additionalProperties: false
+      required: [id, name, email]
+      properties:
+        id:
+          $ref: '#/components/schemas/CustomerId'
+        name:
+          $ref: '#/components/schemas/CustomerName'
+        email:
+          $ref: '#/components/schemas/CustomerEmail'
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, errorMessage]
+      properties:
+        code:
+          type: string
+          enum: [VALIDATION_ERROR, CUSTOMER_NOT_FOUND, EMAIL_ALREADY_EXISTS, INTERNAL_ERROR]
+        errorMessage:
+          type: string
+          minLength: 1
