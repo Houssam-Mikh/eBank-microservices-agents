@@ -151,6 +151,12 @@ public class EbankServiceDefault {
         return accountRepository.findAllByClosedAtIsNull();
     }
 
+    @Transactional(readOnly = true)
+    public Page<Account> getAccounts(int page, int size) {
+        PageRequest newestFirst = PageRequest.of(page, size, Sort.Direction.DESC, "createdAt", "id");
+        return accountRepository.findAllByClosedAtIsNull(newestFirst);
+    }
+
     private Account getAccountForUpdate(String accountId) {
         return accountRepository.findForUpdateByIdAndClosedAtIsNull(accountId)
                 .orElseThrow(() -> new AccountNotFoundException("AccountNotFound"));

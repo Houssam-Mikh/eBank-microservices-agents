@@ -68,6 +68,19 @@ curl.exe -fsS "http://localhost:8082/accounts/$id/transactions?page=0&size=20"
 
 The history contains the 25 MAD debit followed by the 100 MAD opening credit.
 
+## MCP tools
+
+To run the local MCP profile, start PostgreSQL and run this from `account-service`:
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=postgres,mcp-local"
+```
+
+In MCP Inspector, choose **Streamable HTTP** and use `http://127.0.0.1:8082/mcp`. The profile binds the app to loopback and restricts MCP Host and Origin headers to local addresses. It has no user-level authorization and is intended for local test accounts.
+
+- **Read** with `get_account`, `list_accounts`, and `get_account_transactions`. Both list tools default to page 0 and 20 results and allow at most 100 results per page.
+- **Write** with `create_account`, `update_account`, `credit_account`, `debit_account`, and `close_account`. The same business rules apply as in REST, including activation before money movements and a zero balance before closing.
+
 ## Code structure and tests
 
 - [`domain`](src/main/java/org/java/review/accountservice/domain) contains the JPA entities `Account` and `AccountTransaction` and their enums. Each transaction references its account.
@@ -75,5 +88,6 @@ The history contains the 25 MAD debit followed by the 100 MAD opening credit.
 - [`service`](src/main/java/org/java/review/accountservice/service) owns the account rules and transaction boundaries.
 - [`dto`](src/main/java/org/java/review/accountservice/dto) contains the request and response records. Request DTOs use Bean Validation. Response DTOs define the public JSON fields.
 - [`rest`](src/main/java/org/java/review/accountservice/rest) handles HTTP binding, response mapping, and errors. `UpdateAccountRequestValidator` checks that PATCH supplies at least one editable field.
+- [`mcp`](src/main/java/org/java/review/accountservice/mcp) exposes the account tools through Spring AI and calls the same service as REST.
 
 From `account-service`, run `.\mvnw.cmd test`. The [service tests](src/test/java/org/java/review/accountservice/service/EbankServiceDefaultTest.java) use mocked repositories to check business rules and writes. The [controller tests](src/test/java/org/java/review/accountservice/rest/EBankRestControllerTest.java) use MockMvc to check request validation, status codes, and response JSON. Both suites run without PostgreSQL.
