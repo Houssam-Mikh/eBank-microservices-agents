@@ -256,8 +256,10 @@ class EbankServiceDefaultTest {
 
     @Test
     void closesAccountAndPreservesItsBalanceAndTransactions() {
-        Account account = Account.builder().id(ACCOUNT_ID).status(AccountStatus.ACTIVATED).balance(0.0).build();
+        Account account = Account.builder().id(ACCOUNT_ID).customerId(1L)
+                .status(AccountStatus.ACTIVATED).balance(0.0).build();
         when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.countByCustomerIdAndClosedAtIsNull(1L)).thenReturn(2L);
 
         service.deleteAccount(ACCOUNT_ID);
 
@@ -265,8 +267,39 @@ class EbankServiceDefaultTest {
         assertThat(account.getClosedAt()).isNotNull();
         assertThat(account.getBalance()).isZero();
         verify(accountRepository).findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID);
+        verify(accountRepository).lockCustomerAccounts(1L);
+        verify(accountRepository).countByCustomerIdAndClosedAtIsNull(1L);
         verify(accountRepository).save(account);
         verifyNoMoreInteractions(accountRepository);
+        verifyNoInteractions(transactionRepository);
+    }
+
+    @Test
+    void rejectsClosingTheLastOpenAccount() {
+        Account account = Account.builder().id(ACCOUNT_ID).customerId(1L)
+                .status(AccountStatus.ACTIVATED).balance(0.0).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+        when(accountRepository.countByCustomerIdAndClosedAtIsNull(1L)).thenReturn(1L);
+
+        assertThrows(AccountStateConflictException.class, () -> service.deleteAccount(ACCOUNT_ID));
+        assertThat(account.getClosedAt()).isNull();
+        verify(accountRepository, never()).save(any(Account.class));
+    }
+
+    @Test
+    void rejectsCreatingOrChangingToAnOccupiedAccountType() {
+        when(accountRepository.existsByCustomerIdAndTypeAndClosedAtIsNull(1L, AccountType.SAVING_ACCOUNT))
+                .thenReturn(true);
+        Account account = Account.builder().id(ACCOUNT_ID).customerId(1L)
+                .type(AccountType.CURRENT_ACCOUNT).build();
+        when(accountRepository.findForUpdateByIdAndClosedAtIsNull(ACCOUNT_ID)).thenReturn(Optional.of(account));
+
+        assertThrows(AccountStateConflictException.class,
+                () -> service.saveNewAccount(0, AccountType.SAVING_ACCOUNT, "MAD", 1L));
+        assertThrows(AccountStateConflictException.class,
+                () -> service.updateAccount(ACCOUNT_ID, AccountType.SAVING_ACCOUNT, null));
+        assertThat(account.getType()).isEqualTo(AccountType.CURRENT_ACCOUNT);
+        verify(accountRepository, never()).save(any(Account.class));
         verifyNoInteractions(transactionRepository);
     }
 

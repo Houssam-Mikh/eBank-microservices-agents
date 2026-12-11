@@ -19,10 +19,26 @@ Open [Swagger UI](http://localhost:8082/swagger-ui/index.html) or [the OpenAPI d
 
 [EbankServiceDefault](src/main/java/org/java/review/accountservice/service/EbankServiceDefault.java) applies the account rules and coordinates the repositories.
 
+### Accounts by customer
+
+- `GET /accounts?customerId=42` lists that customer's open accounts. An ID with no matches returns an empty array.
+- A customer can have one open `CURRENT_ACCOUNT` and one open `SAVING_ACCOUNT`. Creating a duplicate type or changing to one returns `409 Conflict`.
+- Closing an account requires a zero balance and another open account for the customer.
+
+After Hibernate has created the `account` table, apply the [open-account unique index](src/main/resources/db/001_open_account_type.sql) to `accounts_db` to enforce the type rule at the database level. This query identifies legacy duplicates for review before applying the index.
+
+```sql
+SELECT customer_id, type, count(*)
+FROM account
+WHERE closed_at IS NULL
+GROUP BY customer_id, type
+HAVING count(*) > 1;
+```
+
 - **Create.** An account gets a generated UUID, a creation timestamp, and status `CREATED`. The request specifies `CURRENT_ACCOUNT` or `SAVING_ACCOUNT`, a currency, a positive customer ID, and a finite nonnegative opening balance. Saving the account and its opening `CREDIT` entry takes one database transaction, including when the opening balance is zero.
 - **Update.** A PATCH can change the account type, the status, or both. The request must contain at least one of those fields. The status transition is checked before either field is changed. Use the credit and debit operations to change the balance.
 - **Credit and debit.** Both require an `ACTIVATED` account and a finite amount greater than zero. Credit adds to the balance. Debit subtracts from it and rejects amounts greater than the available balance. A debit equal to the balance is allowed. Each successful operation saves the new balance and a transaction entry together.
-- **Delete.** A zero balance is required. Deletion sets the status to `DELETED` and records `closedAt`. The account row and its transactions are retained. Closed accounts disappear from account reads and their history endpoint returns `404`.
+- **Delete.** The balance must be zero and the customer must have another open account. Deletion sets the status to `DELETED` and records `closedAt`. The account row and its transactions are retained. Closed accounts disappear from account reads and their history endpoint returns `404`.
 - **Transaction history.** Each page belongs to one account and is ordered by transaction timestamp descending, with transaction ID descending to break ties. The opening credit and later credits and debits use the same transaction response format.
 
 Account updates, deletions, credits, and debits acquire a write lock on the account row inside a database transaction. The status and balance checks run while the lock is held so competing writes cannot use the same stale balance or change the account during closure.
@@ -49,11 +65,11 @@ Repeating the current status is allowed for open accounts. Only the delete opera
 | `POST /accounts/credit` | Query or form parameters `accountId` and `amount`. Returns the credit entry. |
 | `POST /accounts/debit` | Query or form parameters `accountId` and `amount`. Returns the debit entry. |
 | `GET /accounts/{accountId}/transactions` | Optional query parameters `page` and `size`. Returns `content`, `page`, `size`, `totalElements`, and `totalPages`. |
-| `DELETE /accounts/{accountId}` | Closes a zero-balance account and returns `204 No Content`. |
+| `DELETE /accounts/{accountId}` | Closes a zero-balance account when the customer has another open account. Returns `204 No Content`. |
 
 History uses zero-based pages and defaults to `page=0` and `size=20`. Page size must be between 1 and 100. An out-of-range page returns empty `content` with the account's pagination totals.
 
-Invalid input returns `400`. An unknown or closed account returns `404`. An unsupported status transition, a movement on an inactive account, or deletion of a funded account returns `409`. Insufficient funds currently uses the controller's generic `500` handler. Errors have an `errorMessage` field.
+Invalid input returns `400`. An unknown or closed account returns `404`. A duplicate open account type, unsupported status transition, movement on an inactive account, or closure of a funded or last open account returns `409`. Insufficient funds currently uses the controller's generic `500` handler. Errors have an `errorMessage` field.
 
 ### Example workflow
 

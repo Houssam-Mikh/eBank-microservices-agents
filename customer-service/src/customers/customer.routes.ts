@@ -5,6 +5,7 @@ import {
   invalidRequest,
   type CreateCustomerBody,
   type Customer,
+  type CustomerAccounts,
   type CustomerApiError,
   type CustomerList,
 } from "./customer.contract.js";
@@ -16,7 +17,7 @@ addFormats.default(ajv, ["email"]);
 const validateCreateCustomer = ajv.compile<CreateCustomerBody>({
   type: "object",
   additionalProperties: false,
-  required: ["name", "email"],
+  required: ["name", "email", "initialAccountType"],
   properties: {
     name: {
       type: "string",
@@ -26,8 +27,19 @@ const validateCreateCustomer = ajv.compile<CreateCustomerBody>({
       not: { pattern: "\\u0000" },
     },
     email: { type: "string", maxLength: 254, format: "email" },
+    initialAccountType: { type: "string", enum: ["CURRENT_ACCOUNT", "SAVING_ACCOUNT"] },
   },
 });
+
+function parseCustomerId(id: string) {
+  const value = Number(id);
+  return /^\d+$/.test(id) && value >= 1 && value <= 2_147_483_647 ? value : undefined;
+}
+
+const customerNotFound: CustomerApiError = {
+  code: "CUSTOMER_NOT_FOUND",
+  errorMessage: "Customer not found.",
+};
 
 export function registerCustomerRoutes(
   app: Express,
@@ -62,20 +74,28 @@ export function registerCustomerRoutes(
   });
 
   app.get<{ id: string }, Customer | CustomerApiError>("/customers/:id", async (request, response) => {
-    const { id } = request.params;
-    const customerId = Number(id);
-    if (!/^\d+$/.test(id) || customerId < 1 || customerId > 2_147_483_647) {
+    const customerId = parseCustomerId(request.params.id);
+    if (customerId === undefined) {
       return response.status(400).json(invalidRequest);
     }
 
     const result = await service.getById(customerId);
     if (result.outcome === "notFound") {
-      return response.status(404).json({
-        code: "CUSTOMER_NOT_FOUND",
-        errorMessage: "Customer not found.",
-      });
+      return response.status(404).json(customerNotFound);
     }
 
     return response.status(200).json(result.customer);
+  });
+
+  app.get<{ id: string }, CustomerAccounts | CustomerApiError>("/customers/:id/accounts", async (request, response) => {
+    const customerId = parseCustomerId(request.params.id);
+    if (customerId === undefined) {
+      return response.status(400).json(invalidRequest);
+    }
+    const accounts = await service.listAccounts(customerId);
+    if (!accounts) {
+      return response.status(404).json(customerNotFound);
+    }
+    return response.status(200).json(accounts);
   });
 }

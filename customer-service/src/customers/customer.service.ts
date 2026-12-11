@@ -1,4 +1,5 @@
-import type { CreateCustomerBody, Customer, CustomerId } from "./customer.contract.js";
+import type { AccountClient } from "./account.client.js";
+import type { CreateCustomerBody, Customer, CustomerAccounts, CustomerId } from "./customer.contract.js";
 import type { CustomerRepository } from "./customer.repository.js";
 
 type CreateCustomerResult =
@@ -9,10 +10,16 @@ type GetCustomerResult =
   | { outcome: "found"; customer: Customer }
   | { outcome: "notFound" };
 
-export function createCustomerService(repository: CustomerRepository) {
+export function createCustomerService(repository: CustomerRepository, accounts: AccountClient) {
   return {
-    async create({ name, email }: CreateCustomerBody): Promise<CreateCustomerResult> {
-      const customer = await repository.insert({ name: name.trim(), email });
+    async create({ name, email, initialAccountType }: CreateCustomerBody): Promise<CreateCustomerResult> {
+      const pending = await repository.reserve({ name: name.trim(), email, initialAccountType });
+      if (!pending) {
+        return { outcome: "duplicateEmail" };
+      }
+
+      await accounts.provision(pending.id, pending.accountId, initialAccountType);
+      const customer = await repository.complete(pending.id);
       if (!customer) {
         return { outcome: "duplicateEmail" };
       }
@@ -29,6 +36,11 @@ export function createCustomerService(repository: CustomerRepository) {
 
     list(): Promise<Customer[]> {
       return repository.findAll();
+    },
+
+    async listAccounts(id: CustomerId): Promise<CustomerAccounts | undefined> {
+      const customer = await repository.findById(id);
+      return customer ? accounts.list(id) : undefined;
     },
   };
 }
