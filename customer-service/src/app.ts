@@ -1,33 +1,72 @@
-import Fastify from "fastify";
+import { fileURLToPath } from "node:url";
+import express, { type ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
+import swaggerUi from "swagger-ui-express";
 import { invalidRequest, type CustomerApiError } from "./customers/customer.contract.js";
 import { createCustomerRepository } from "./customers/customer.repository.js";
 import { registerCustomerRoutes } from "./customers/customer.routes.js";
 import { createCustomerService } from "./customers/customer.service.js";
 
+const openApiPath = fileURLToPath(new URL("../openapi.yaml", import.meta.url));
+
 export function createApp(database: Pool, logger = false) {
-  const app = Fastify({
-    logger,
-    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
-  });
+  const app = express();
+  app.disable("x-powered-by");
+  app.enable("case sensitive routing");
+  app.enable("strict routing");
 
-  app.setErrorHandler((error, request, reply) => {
-    if (error instanceof Error && "statusCode" in error &&
-        typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) {
-      return reply.code(error.statusCode).send(invalidRequest);
-    }
-
-    request.log.error({ err: error }, "Customer request failed");
-    const body: CustomerApiError = {
-      code: "INTERNAL_ERROR",
-      errorMessage: "The request could not be completed.",
-    };
-    return reply.code(500).send(body);
-  });
+  if (logger) {
+    app.use((request, response, next) => {
+      response.once("finish", () => {
+        console.info(request.method, request.path, response.statusCode);
+      });
+      next();
+    });
+  }
 
   const repository = createCustomerRepository(database);
   const service = createCustomerService(repository);
   registerCustomerRoutes(app, service);
+
+  app.get("/openapi.yaml", (_request, response) => {
+    response.type("application/yaml").sendFile(openApiPath);
+  });
+  app.get("/swaggeer", (_request, response) => {
+    response.redirect("/api-docs/");
+  });
+  app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(undefined, {
+    swaggerOptions: { url: "/openapi.yaml", validatorUrl: null },
+  }));
+
+  app.use((request, response) => {
+    response.status(404).json({
+      message: `Route ${request.method}:${request.originalUrl} not found`,
+      error: "Not Found",
+      statusCode: 404,
+    });
+  });
+
+  const handleError: ErrorRequestHandler = (error: unknown, _request, response, next) => {
+    if (response.headersSent) {
+      next(error);
+      return;
+    }
+    if (error instanceof Error && "statusCode" in error &&
+        typeof error.statusCode === "number" && error.statusCode >= 400 && error.statusCode < 500) {
+      response.status(error.statusCode).json(invalidRequest);
+      return;
+    }
+
+    if (logger) {
+      console.error("Customer request failed", error);
+    }
+    const body: CustomerApiError = {
+      code: "INTERNAL_ERROR",
+      errorMessage: "The request could not be completed.",
+    };
+    response.status(500).json(body);
+  };
+  app.use(handleError);
 
   return app;
 }

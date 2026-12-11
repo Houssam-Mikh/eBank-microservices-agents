@@ -4,6 +4,7 @@ import type { CreateCustomerBody, Customer, CustomerId } from "./customer.contra
 export interface CustomerRepository {
   insert(customer: CreateCustomerBody): Promise<Customer | undefined>;
   findById(id: CustomerId): Promise<Customer | undefined>;
+  findAll(): Promise<Customer[]>;
 }
 
 export function createCustomerRepository(database: Pool): CustomerRepository {
@@ -25,6 +26,13 @@ export function createCustomerRepository(database: Pool): CustomerRepository {
         [id],
       );
       return result.rows[0];
+    },
+
+    async findAll() {
+      const result = await database.query<Customer>(
+        "SELECT * FROM customers ORDER BY id ASC",
+      );
+      return result.rows;
     },
   };
 }

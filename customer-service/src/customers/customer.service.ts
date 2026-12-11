@@ -26,5 +26,9 @@ export function createCustomerService(repository: CustomerRepository) {
       }
       return { outcome: "found", customer };
     },
+
+    list(): Promise<Customer[]> {
+      return repository.findAll();
+    },
   };
 }

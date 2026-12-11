@@ -4,10 +4,24 @@ info:
   version: 0.1.0
   description: Create and retrieve customer records owned by customer-service.
 servers:
-  - url: http://localhost:8083
-    description: Local development URL
+  - url: /
+    description: The customer-service host serving this specification
 paths:
   /customers:
+    get:
+      operationId: listCustomers
+      summary: List all customers
+      responses:
+        '200':
+          description: Customers in ascending ID order. The array is empty when no customers exist.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Customer'
+        '500':
+          $ref: '#/components/responses/InternalError'
     post:
       operationId: createCustomer
       summary: Create a customer
