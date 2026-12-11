@@ -15,14 +15,19 @@
     "test:integration": "npm run build && node --test test/customer-api.test.mjs"
   },
   "devDependencies": {
+    "@types/express": "5.0.6",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
+    "@types/swagger-ui-express": "4.1.8",
     "openapi-typescript": "7.13.0",
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "fastify": "5.12.9",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "express": "5.3.0",
     "node-pg-migrate": "9.0.1",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "swagger-ui-express": "5.0.1"
   }
 }
