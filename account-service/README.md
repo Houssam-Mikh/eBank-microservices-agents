@@ -5,15 +5,22 @@
 ## Run locally
 
 1. Use Java 21 and start PostgreSQL. Create an empty database named `accounts_db`.
-2. Create `account-service/.env` with `ACCOUNT_DB_PASSWORD=your-local-password`. The file is ignored by Git. The default connection uses PostgreSQL at `localhost:5432` with the `postgres` user. Change the datasource settings in [application-postgres.properties](src/main/resources/application-postgres.properties) if your local setup differs.
-3. Run the Maven wrapper from the module directory. The `postgres` Spring profile is selected by default.
-
-   ```powershell
-   Set-Location account-service
-   .\mvnw.cmd spring-boot:run
-   ```
+2. Create `account-service/.env` with `ACCOUNT_DB_PASSWORD=your-local-password`. The file is ignored by Git. The default connection uses PostgreSQL at `localhost:5432` with the `postgres` user. Change the datasource settings in the [Config Server's postgres configuration](../config-server/src/main/resources/config-repository/account-service-postgres.properties) if your local setup differs.
+3. Run `.\start-services.ps1` from the repository root to start all services. For an Account Service-only launch, follow the next section.
 
 Open [Swagger UI](http://localhost:8082/swagger-ui/index.html) or [the OpenAPI document](http://localhost:8082/v3/api-docs). Hibernate creates missing tables in an empty database with `ddl-auto=update`. If you reuse a database from before `DELETED` was introduced, its existing `account_status_check` constraint must also allow `DELETED`.
+
+## Load configuration from Config Server
+
+The root launcher supplies the service name, the `postgres` profile, and a required Config Server import. To launch Account Service on its own, start Config Server from the repository root with `mvn -pl config-server spring-boot:run`. Then run the following from the `account-service` directory in a second terminal.
+
+```powershell
+.\mvnw.cmd spring-boot:run '-Dspring-boot.run.arguments=--spring.application.name=account-service --spring.profiles.active=postgres --spring.config.import=configserver:http://127.0.0.1:8888,optional:file:./.env[.properties],optional:file:../.env[.properties]'
+```
+
+In IntelliJ, use those three `--spring.*` options as program arguments and set the working directory to `account-service`. The optional file imports load local environment values. Config Server supplies the datasource password reference, and Account Service resolves it using `ACCOUNT_DB_PASSWORD`.
+
+Open [account-service info](http://localhost:8082/actuator/info) and check that `app.config-source` says `Spring Cloud Config`. That value comes from the [server-side account configuration](../config-server/src/main/resources/config-repository/account-service.properties). Set the database password through the account service's local environment.
 
 ## Business layer
 

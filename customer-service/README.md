@@ -25,7 +25,9 @@ Choose `CURRENT_ACCOUNT` or `SAVING_ACCOUNT` for the first account. It opens wit
 
 ## Run locally
 
-Start [account-service](../account-service/README.md) and set `CUSTOMER_DB_URL` in `customer-service/.env`. You can override the account service address with `ACCOUNT_SERVICE_URL`. The default is `http://127.0.0.1:8082`.
+Start the Config Server and [account-service](../account-service/README.md), then set `CUSTOMER_DB_URL` in `customer-service/.env`. It contains the PostgreSQL credentials and is used by migrations and startup.
+
+Customer-service loads its listen address, port, and account-service URL from [its Config Server properties](../config-server/src/main/resources/config-repository/customer-service.properties). It connects to the Config Server at `http://127.0.0.1:8888` by default. Set `CONFIG_SERVER_URL` to use another address. Remove old `HOST`, `PORT`, and `ACCOUNT_SERVICE_URL` entries from `.env` to use the central values. Those environment variables can still override the central values for a local run.
 
 ```powershell
 npm.cmd ci
