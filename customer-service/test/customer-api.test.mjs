@@ -42,7 +42,7 @@ async function openTestApp(t, accountServerOptions = {}) {
 
   const database = new Pool({ connectionString, connectionTimeoutMillis: 5_000 });
   const accountClient = createAccountClient(`http://127.0.0.1:${accountServer.address().port}`);
-  const server = createServer(createApp(database, false, accountClient));
+  const server = createServer(createApp(database, accountClient));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const baseUrl = `http://127.0.0.1:${server.address().port}`;

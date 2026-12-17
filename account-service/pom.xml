@@ -27,7 +27,6 @@
     </scm>
     <properties>
         <spring-ai.version>2.1.0</spring-ai.version>
-        <spring-cloud.version>2026.0.0</spring-cloud.version>
     </properties>
     <dependencies>
         <dependency>

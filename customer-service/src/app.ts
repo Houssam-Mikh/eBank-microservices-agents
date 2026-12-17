@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import express, { type ErrorRequestHandler } from "express";
 import type { Pool } from "pg";
 import swaggerUi from "swagger-ui-express";
-import { AccountServiceError, createAccountClient } from "./customers/account.client.js";
+import { AccountServiceError, type AccountClient } from "./customers/account.client.js";
 import { invalidRequest, type CustomerApiError } from "./customers/customer.contract.js";
 import { createCustomerRepository } from "./customers/customer.repository.js";
 import { registerCustomerRoutes } from "./customers/customer.routes.js";
@@ -12,8 +12,8 @@ const openApiPath = fileURLToPath(new URL("../openapi.yaml", import.meta.url));
 
 export function createApp(
   database: Pool,
+  accounts: AccountClient,
   logger = false,
-  accounts = createAccountClient(process.env.ACCOUNT_SERVICE_URL ?? "http://127.0.0.1:8082"),
 ) {
   const app = express();
   app.disable("x-powered-by");
